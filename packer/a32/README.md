@@ -19,7 +19,9 @@ and Capstone on a PC and skip without them.
 Against Capstone on 100,000 random words, every word Capstone takes that this decoder does not is either a compare with
 nonzero bits in its should-be-zero destination field, a privileged LDM/STM with `^`, or another encoding with nonzero
 should-be-zero (or zero should-be-one) bits. dynarmic rejects those by design and compilers do not emit them; the bar is
-zero undecoded words in the code a game actually reaches.
+zero undecoded words in the code a game actually reaches. `decode.py` adds the patterns dynarmic leaves out (`_SHA1`, `_NEON`, `_PLI`).
+
+Every instruction Unicorn's ARMv8 CPU runs in user mode is translated, but `SWP`, forms with an unpredictable operand and those of ARMv8.1 and later.
 
 ## Output files (format 2, `module.A32_FORMAT`)
 
