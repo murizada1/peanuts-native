@@ -44,7 +44,8 @@ The first line reads `is64 False` for a 32-bit game. The rest lists its modules,
 | Vulkan or OpenGL in the game itself | Not covered. The game stops at its first `vk` or `gl` call, which the log names |
 | NROs, and mods that bring one | Not translated: Prepare stops and names the file |
 | Name resolution (`GetAddrInfo`) | Answers that there is no network |
-| Cheats and mods that patch code | Not applied: the code that runs is the translation. `option_patch` can make a function return at once |
+| Mods that patch code (`.ips`, `.pchtxt`) | Applied to the module before it is translated (**Build with mods**). A mod with modules of its own is refused |
+| Cheats | Not applied: they write to the game's own code and data addresses. `option_patch` can make a function return at once |
 
 ## Memory
 

@@ -1613,7 +1613,8 @@ def main():
             if name not in mods: raise Error(f'--mod-patches {name}=...: {name} is not in the module list ({" ".join(mods)})')
             srcs[name] = apply_mod_patches(name, srcs[name], dirs, out, patched.setdefault(name, []))
         # the patches go onto the module before anything reads it for the rewrite, and the branches between modules are worked out from the patched code
-        xmod_files = cross_module(mods, srcs, set(mod_exefs), patched, out) if mod_exefs or mod_patches_by_name else {}
+        # (a 32-bit game's module is translated with its patches in; the a32 image has no such table)
+        xmod_files = cross_module(mods, srcs, set(mod_exefs), patched, out) if (mod_exefs or mod_patches_by_name) and not a32 else {}
         if missing := [m for m in mods if not srcs[m].is_file()]: raise Error(f'{exe}: no {", ".join(missing)} (the profile\'s modules are {" ".join(mods)})')
         if not a.keep_code and (zb := [m for m in mods if nso_zbic(srcs[m])]):
             sys.path.insert(0, str(REPO / 'packer')); import nso   # its ZBIC decoder, checked here so a missing one fails before any work

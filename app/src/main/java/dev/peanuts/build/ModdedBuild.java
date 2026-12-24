@@ -170,8 +170,10 @@ public final class ModdedBuild {
         if (!new File(variantPack, "pack.tsv").isFile()) return NOT_BUILT;
         List<String> modules = normalModules(variantPack);
         if (modules == null || modules.isEmpty()) return "its build is not complete";
-        for (String m : modules)
-            if (!new File(variantPack, m + ".patched.bin").isFile() || !new File(variantPack, m + ".fixups.tsv").isFile() || !new File(variantPack, m + ".android.key").isFile()) return "its build did not finish: " + m;
+        for (String m : modules) {
+            boolean starts = new File(variantPack, m + ".fixups.tsv").isFile() || new File(variantPack, m + ".a32code").isFile() && new File(variantPack, m + ".a32table").isFile();   // a 32-bit game's module: its translation
+            if (!new File(variantPack, m + ".patched.bin").isFile() || !starts || !new File(variantPack, m + ".android.key").isFile()) return "its build did not finish: " + m;
+        }
         return null;
     }
 
