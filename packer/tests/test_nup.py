@@ -246,6 +246,68 @@ class Damaged(Fixture):
         except Exception: same = False
         self.assertFalse(same and m.verify(k))
 
+    def dir_at(self, n, k): return 0x80 + n.o_dir + nup.DIR.size * k   # a directory record's offset in the file
+
+    def test_directory_reached_twice_in_a_package(self):   # a cycle, and a DAG (two folders sharing one): a walk of either never ends or yields paths twice over
+        good = bytes(self.nup.read_bytes()); n = nup.open_nup(self.nup)
+        deep, empty = n.node('base/romfs/Shader/deep'), n.node('base/romfs/Empty')
+        at = 0x80 + n.o_kids + 4 * struct.unpack_from('<I', good, self.dir_at(n, deep) + 8)[0]   # deep's one child, er
+        for name, k in (('cycle', deep), ('dag', empty)):   # deep holds itself; deep holds Empty, which romfs holds too
+            d = bytearray(good); struct.pack_into('<I', d, at, k)
+            with self.subTest(name), self.assertRaisesRegex(nup.Error, f'directory {k} is reached twice in package 0'): nup.Nup(self.bad(bytes(self.toc_fixed(d)), f'{name}.nup'))
+
+    def test_directory_shared_by_two_packages(self):   # packages may share a directory (an update whose RomFS is the base's): accepted, each package walks it once
+        d = bytearray(self.nup.read_bytes()); n = nup.open_nup(self.nup)
+        base = next(p for p in n.packages if p.kind == nup.BASE); up = next(p for p in n.packages if p.kind == nup.UPDATE)
+        struct.pack_into('<I', d, 0x80 + n.o_pkg + nup.PKG.size * up.index + 0x10, base.romfs)
+        m = nup.Nup(self.bad(bytes(self.toc_fixed(d)), 'shared.nup'))
+        self.assertEqual(sorted(m.walk(m.node(f'update/{VER}/romfs'))), sorted(m.walk(m.node('base/romfs'))))
+
+    def test_zstd_frame_longer_than_its_record(self):   # refused having inflated no more than one byte past the record's size, not the whole frame first
+        d = bytearray(self.nup.read_bytes()); n = nup.open_nup(self.nup)
+        k = n.node(f'update/{VER}/romfs/Shader/big.bin'); self.assertEqual(n.record(k)[4], nup.ZSTD)
+        struct.pack_into('<Q', d, 0x80 + n.o_file + nup.FILE.size * (k - n.nd) + 8, 4096)   # the record's size: 4 KiB of a 1 MiB frame
+        m = nup.Nup(self.bad(bytes(self.toc_fixed(d)), 'long.nup'))
+        real, most = nup.zstd(), [0]
+        def seen(out): most[0] = max(most[0], len(out)); return out
+        class Dec:
+            def __init__(self, *a, **kw): self.d = real.ZstdDecompressor(*a, **kw)
+            def decompress(self, *a, **kw): return seen(self.d.decompress(*a, **kw))
+            def __getattr__(self, name): return getattr(self.d, name)
+        class Z:
+            def __getattr__(self, name): return getattr(real, name)
+            ZstdDecompressor = Dec
+            def decompress(self, *a, **kw): return seen(real.decompress(*a, **kw))
+        with mock.patch.object(nup, 'zstd', Z), self.assertRaisesRegex(nup.Error, 'gives 4097 bytes, its record says 4096'): m.read(m.node(f'update/{VER}/romfs/Shader/big.bin'))
+        self.assertLessEqual(most[0], 4097)
+
+    def test_extent_of_several_frames(self):   # an extent may hold several frames and skippable frames (zstd's decompress and the host's reader take them): read in full
+        good = self.nup.read_bytes(); n = nup.open_nup(self.nup); z = nup.zstd()
+        k = n.node(f'update/{VER}/romfs/Shader/big.bin'); self.assertEqual(n.record(k)[4], nup.ZSTD)
+        skip = struct.pack('<II', 0x184D2A50, 8) + b'skipped!'
+        for name, ext in (('two frames', z.compress(BIG[:1000]) + z.compress(BIG[1000:])), ('skippable first and last', skip + z.compress(BIG) + skip)):
+            d = bytearray(good) + bytes(-len(good) % 16); at = len(d); d += ext
+            struct.pack_into('<QQ', d, 0x80 + n.o_file + nup.FILE.size * (k - n.nd) + 0x10, at, len(ext))   # the record's extent: the new bytes at the end
+            struct.pack_into('<Q', d, 0x40, len(d))
+            m = nup.Nup(self.bad(bytes(self.toc_fixed(d)), name.replace(' ', '_') + '.nup'))
+            with self.subTest(name):
+                self.assertEqual(m.read(m.node(f'update/{VER}/romfs/Shader/big.bin')), BIG)
+                self.assertTrue(m.verify(m.node(f'update/{VER}/romfs/Shader/big.bin')))
+
+    def test_damaged_streamed_frame_is_an_error(self):   # a large file's frame read as a stream: zstd's own error becomes the reader's Error
+        d = bytearray(self.nup.read_bytes()); n = nup.open_nup(self.nup)
+        size, off, stored, _, codec = n.record(n.node(f'update/{VER}/romfs/Shader/big.bin'))
+        d[off:off + 4] = b'\xa5' * 4   # the frame's magic
+        m = nup.Nup(self.bad(bytes(d), 'stream.nup'))
+        with mock.patch.object(nup, 'SMALL', 1000), self.assertRaises(nup.Error): m.read(m.node(f'update/{VER}/romfs/Shader/big.bin'))
+
+    def test_package_folder_name_not_utf8(self):   # a package root's folder named with bytes that are not UTF-8: listed (by its bytes), not a crash
+        d = bytearray(self.nup.read_bytes()); n = nup.open_nup(self.nup)
+        at = 0x80 + n.pool + n.toc[n.pool:n.pool_end].index(b'exefs')
+        d[at + 2] = 0xff   # ex\xfffs still sorts before romfs
+        m = nup.Nup(self.bad(bytes(self.toc_fixed(d)), 'name.nup'))
+        self.assertIn(os.fsdecode(b'ex\xfffs'), [name for name, _ in m.children(m.node('base'))])
+
 
 class Tools(Fixture):
     def test_pack_dump_scan(self):

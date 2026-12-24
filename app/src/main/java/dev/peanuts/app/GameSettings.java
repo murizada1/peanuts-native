@@ -233,8 +233,8 @@ final class GameSettings {
         }
         if (Prefs.drsGame(id) && !simple)   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution)
             speed.add(track(recRows, Recommend.DRS, new Ui.Setting(a, "📏", "Dynamic resolution", v -> drs(a, g, again)).value(drsValue(Prefs.drs(a, id))).chevron(a)));
-        if (BuildConfig.NX_LSFG)   // on / off for this game (Lsfg.on); its target, multiplier and motion estimation stay Settings' for every game
-            speed.add(new Ui.Setting(a, "✨", "Frame generation", null).toggle(a, Lsfg.on(a, id), (b, on) -> Lsfg.on(a, id, on)).says("Adds frames between the game's own", "The game's own frames only"));
+        if (BuildConfig.NX_LSFG)   // the generator for this game (Lsfg.choice), a list as the Upscaler's; its target, multiplier and motion estimation stay Settings' for every game
+            speed.add(new Ui.Setting(a, "✨", "Frame generation", v -> frameGen(a, g, again)).value(Lsfg.summary(a, id)).chevron(a));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, "🎮", "GPU driver", v -> dev.peanuts.ui.DriverActivity.openForGame(a, g.titleId, g.name)).value(driverShort(a, id)).chevron(a)));   // the full GPU driver page, scoped to this game
 
         // ---- Game options: the profile's own switches ----
@@ -313,6 +313,10 @@ final class GameSettings {
         controls.add(new Ui.Setting(a, "📳", "Rumble", null).toggle(a, Prefs.rumble(a, id), (b, on) -> Prefs.rumble(a, id, on)).says("The controller, or the phone without one", "No rumble"));
         controls.add(new Ui.Setting(a, "🕹️", "Button mapping", v -> PadMapUi.forGame(a, g, again)).value(PadMapUi.label(a, id)).chevron(a));
         controls.add(new Ui.Setting(a, "🎮", "On-screen controller", v -> TouchPage.open(a, id, g.name)).value(TouchPage.gameLabel(a, id)).chevron(a));   // this game's own settings and layout
+        java.util.Map<String, ?> touch = Prefs.open(a, "touch_controls").getAll();
+        if (dev.peanuts.touch.KitLayouts.offered(touch, id))   // its build kit brought layouts, or the player made one: which one the game draws
+            controls.add(new Ui.Setting(a, "🧩", "Controller layout", v -> controllerLayout(a, g, again))
+                    .value(dev.peanuts.touch.KitLayouts.label(touch, id, dev.peanuts.touch.KitLayouts.choice(touch, id))).chevron(a));
         controls.add(new Ui.Setting(a, "🎯", "Motion sensitivity", v -> motionSens(a, g, again)).value(Prefs.MOTION_NAMES[Prefs.motionSens(a, id)]).note("How far the phone's gyro turns the aim; from the next start").chevron(a));
         // the Xbox button labels row is removed (owner 2026-11-26; Prefs.dropXboxSwap)
 
@@ -343,7 +347,7 @@ final class GameSettings {
                 .value(envLines == 0 ? "None" : envLines + (envLines == 1 ? " line: " : " lines: ") + env.replace('\n', ' ')).chevron(a));
 
         options.rows.addView(dev.peanuts.mods.CheatsPage.entry(a, id, g.name, g.gameDir, g.packDir, again));   // Mods & Cheats, above Companion: its page has the cheats and the Mods section (install, on/off, delete; a code mod's build with mods)
-        options.rows.addView(dev.peanuts.settings.CompanionSection.view(a, id, dev.peanuts.settings.CompanionSection.root(g.packDir)));   // the Companion section (install/update/remove, second screen)
+        options.rows.addView(dev.peanuts.settings.CompanionSection.view(a, id, g.name, dev.peanuts.settings.CompanionSection.root(g.packDir)));   // the Companion section (install/update/remove, second screen)
         Section[] all = GamePagePort.harvesting() ? new Section[] {picture, speed, options, controls, advanced} : perf ? new Section[] {picture, speed, advanced} : new Section[] {options, controls};   // Performance: what changes speed and picture; Game: the game's own options, language and controls   // the page in areas takes every section's rows from one build
         View reset = recLine != null ? null : Ui.button(a, "Reset to defaults", Ui.Kind.SOFT, v -> new dev.peanuts.ui.Sheet(a).setTitle("Reset to defaults \u00b7 " + g.name)
                 .setMessage("The game will follow global settings. Extra environment lines are kept.")
@@ -687,6 +691,21 @@ final class GameSettings {
         }).setNegativeButton("Cancel", null).show();
     }
 
+    /** Controller layout: Standard (the layout for all games), the player's own for this game, or one its build kit brought (KitLayouts); the game draws it from its next start */
+    private static void controllerLayout(android.app.Activity a, Game g, Runnable done) {
+        android.content.SharedPreferences p = Prefs.open(a, "touch_controls");
+        java.util.Map<String, ?> now = p.getAll();
+        List<String> choices = dev.peanuts.touch.KitLayouts.choices(now, g.titleId);
+        String[] labels = new String[choices.size()];
+        for (int k = 0; k < labels.length; k++) labels[k] = dev.peanuts.touch.KitLayouts.label(now, g.titleId, choices.get(k));
+        int checked = Math.max(0, choices.indexOf(dev.peanuts.touch.KitLayouts.choice(now, g.titleId)));
+        new dev.peanuts.ui.Sheet(a).setTitle("Controller layout \u00b7 " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {
+            p.edit().putString(dev.peanuts.touch.KitLayouts.choiceKey(g.titleId), choices.get(w)).commit();   // commit: a game's process reads it
+            x.dismiss();
+            done.run();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
     /** A choice made under Advanced (a game with presets) stores Advanced, so the choices are not taken for a preset they happen to match (ResPresets.current) */
     private static void keepAdvanced(MainActivity a, Game g) {
         if (!ResPresets.presets(Profile.of(g.titleId)).isEmpty()) Prefs.resPreset(a, g.titleId, ResPresets.ADVANCED);
@@ -906,6 +925,15 @@ final class GameSettings {
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live
         choose(a, "Upscaler · " + g.name, GameUpscaler.MODES, firstLabel(recLabel(GameUpscaler.MODES, Recommend.UPSCALERS, Prefs.rec(a, g.titleId, Recommend.UPSCALER)), GameUpscaler.MODES[GameUpscaler.mode(a)]), GameUpscaler.ownMode(a, g.titleId), GameUpscaler.mode(a, g.titleId),
                v -> GameUpscaler.mode(a, g.titleId, v), done);
+    }
+
+    private static void frameGen(MainActivity a, Game g, Runnable done) {   // the generator (Lsfg.choice: DM_LSFG, DM_FG_BACKEND); the in-game panel changes it live
+        int[] o = FrameGenChoice.offered(BuildConfig.NX_ZEROFG);
+        choose(a, "Frame generation \u00B7 " + g.name, FrameGenChoice.labels(BuildConfig.NX_ZEROFG), firstLabel(null, FrameGenChoice.name(Lsfg.choice(a))), Lsfg.ownChoice(a, g.titleId),
+               FrameGenChoice.index(Lsfg.choice(a, g.titleId), BuildConfig.NX_ZEROFG), v -> {
+                   Lsfg.choice(a, g.titleId, v == null ? null : o[v]);
+                   if (Lsfg.needsDll(a, g.titleId)) a.pickLosslessDll();   // LSFG needs the player's own DLL: the picker at once, never ZeroFG instead
+               }, done);
     }
 
     private static void sharpness(MainActivity a, Game g, Runnable done) {   // FSR's RCAS sharpening (GameUpscaler, DM_VK_NDSR_SHARP)

@@ -311,19 +311,23 @@ if argv[:1] == ['--publish-delta'] and len(argv) >= 2:
     # pixel shaders: a selected profile's full build is the key-list build of that set), and to hold nothing but keys and hashes (manifest_problems: a home path once leaked
     # through translator binaries). "from" rows: how many shaders a phone with an older library translates, for the profile's previous manifest and each older library named;
     # "stamp" rows: an older library named that differs from this build's library only in the header's version and abi (vk_android_delta.py stamp_only), with both SHA-256s
-    _d, _olds = argv[1], argv[2:]
+    # --package=<the split's package folder>: the pairs as the build took them (load_pairs: the split's pso_pairs.tsv beside it, for a profile without its own);
+    # without it the profile folder's alone. Never the folder of the stored shader_map.tsv (kits/tables), which holds no split's pairs
+    _d, _olds = argv[1], [a for a in argv[2:] if not a.startswith('--package=')]
+    _pkg = next((a[len('--package='):] for a in argv[2:] if a.startswith('--package=')), None)
     _g = dmsh_chain.load_game()
     try: _m = delta.parse_manifest(open(os.path.join(_d, delta.MANIFEST)).read())
     except (OSError, ValueError) as _e: sys.exit(f'[RED] {_d}: no manifest a full build wrote: {_e}')
     _mapk = {c[3] for c in (l.rstrip('\n').split('\t') for l in open(_g.table('shader_map.tsv'))) if len(c) > 4 and c[0].endswith('.bin')}
     _seen = _g.table(delta.SELECTED); _ns = borrow({'os': os, 'collections': collections})
-    try: _keys = delta.phone_keys(_mapk, _seen.read_text() if _seen.exists() else None, _ns['load_pairs'](_g, str(_g.table('shader_map.tsv'))), _ns['build_keys'])
+    try: _keys = delta.phone_keys(_mapk, _seen.read_text() if _seen.exists() else None, _ns['load_pairs'](_g, _pkg or str(_g.dir / 'pkg')), _ns['build_keys'])
     except ValueError as _e: sys.exit(f'[RED] {_e}')
     _what = (f'the {len(_keys)} keys of the profile\'s {delta.SELECTED} with their paired pixel shaders' if _seen.exists() else 'the keys of the profile\'s shader_map.tsv')
     _why = [w for w, bad in ((f'version {_m["version"]}, this tree makes {vk_version()}', _m['version'] != vk_version()), (f'game {_m["game"]}', _m['game'] != _g.id),
                              (f'inputs {_m["inputs"]}, the profile\'s are {dmsh_chain.inputs(_g)}', _m['inputs'] != dmsh_chain.inputs(_g)),
                              (f'not {_what} ({len(_keys - set(_m["hashes"]))} missing, {len(set(_m["hashes"]) - _keys)} others)', set(_m['hashes']) != _keys)) if bad]
-    if _why: sys.exit(f'[RED] {_d}/{delta.MANIFEST} is not this profile\'s full build of this tree: ' + '; '.join(_why))
+    if _why: sys.exit(f'[RED] {_d}/{delta.MANIFEST} is not this profile\'s full build of this tree: ' + '; '.join(_why)
+                      + ('' if _pkg or not _seen.exists() else ' (a selected set takes its pixel shaders by the pairs: --package=<the split\'s package folder> names the split\'s)'))
     _froms, _stamps = {}, {}
     _new = os.path.join(_d, VK['LIB_FILE'])
     _prof = str(_g.table(delta.MANIFEST))
@@ -915,6 +919,20 @@ keys = delta.package_keys(want, loc, PAIRS, absent, NS['build_keys'], {k for k, 
 NJ = int(os.environ.get('J', '8')); BATCH = max(1, int(os.environ.get('DMSH_VK_BATCH', '64')))
 STAGE_OF = {k: loc[k][0][:2] for k in keys}   # the package file's name gives the stage (dmsh_build.py job_for)
 ORDER = [k for k in keys if STAGE_OF[k] != 'vs'] + [k for k in keys if STAGE_OF[k] == 'vs']   # pixel shaders first: their inputs pad their vertex shaders' outputs
+
+
+def pairs_tag(k):
+    """What of the pairs a shader's result is made with (in its result stamp, result_file): a vertex shader's outputs are padded with the inputs of the paired pixel
+    shaders this build makes (finish), and a pixel shader drawn with mesh programs alone takes their per-primitive inputs (MESH_PRIM, dropped when a vertex shader pairs
+    with it). The split's pso_pairs.tsv, which load_pairs takes for a profile without its own, is not in the profile inputs: a split again with other pairs (an added
+    DLC, another game version) changes the tag of the shaders whose pairs changed, and those are translated again. None for a shader the pairs do not reach"""
+    if STAGE_OF[k] == 'vs': got = [p for p in sorted(PAIRS.get(k, ())) if p in STAGE_OF]
+    elif STAGE_OF[k] == 'ps' and k in MESH_PRIM: got = [str(c) for c in sorted(MESH_PRIM[k])] or ['none']
+    else: return None
+    return hashlib.sha256('\n'.join(got).encode()).hexdigest()[:16] if got else None
+
+
+PAIR_TAG = {k: pairs_tag(k) for k in keys}
 RAW = zstd is None or os.environ.get('DMSH_VK_RAW') == '1'
 RES = os.environ.get('DMSH_VK_RESULTS') or os.path.join(out, 'results'); os.makedirs(RES, exist_ok=True)
 RESULT_MAGIC = b'DMVKRES1'
@@ -929,7 +947,7 @@ class ResultCut(Exception):
 
 def result_file(path):
     """(the JSON head of a result file, cut): RESULT_MAGIC, the head's length, the JSON, then the modules' stored bytes, which must end the file exactly. The head is None
-    when the file is not a whole result of this build: another DMSH_VK_CHAIN, profile inputs, codec setting or key (stale results are rebuilt and replaced), or a file shorter
+    when the file is not a whole result of this build: another DMSH_VK_CHAIN, profile inputs, codec setting, zstd level (DMSH_VK_ZSTD_LEVEL: the stored modules are the library's bytes), key or pairs (pairs_tag) (stale results are rebuilt and replaced), or a file shorter
     or longer than its head says (cut is then True: what a stop left on storage that lost the end of a renamed file, #82). Either way the shader is translated again"""
     try:
         with open(path, 'rb') as f:
@@ -940,7 +958,7 @@ def result_file(path):
         h = json.loads(j)
         if 12 + n + sum(m[2] for m in h['modules']) != size: return None, True
     except (OSError, ValueError, KeyError, TypeError, IndexError): return None, False
-    return (h if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('val'), h.get('key')) == (TOOLS, INPUTS, RAW, VAL_ID, os.path.basename(path)[:-2]) else None), False
+    return (h if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('zstd'), h.get('val'), h.get('key'), h.get('pairs')) == (TOOLS, INPUTS, RAW, ZSTD_LEVEL, VAL_ID, (k := os.path.basename(path)[:-2]), PAIR_TAG.get(k)) else None), False
 
 
 def result_head(path):
@@ -954,7 +972,7 @@ def write_result(key, st, err, r, ps_in, sync=True):
     from an older library (delta) has 'reused': that library's version in its head and its reflection. sync False: neither flushed nor renamed; → the temporary file's
     path, which the caller makes whole on storage and renames (sync_results: the delta's kept shaders, one storage flush for all of them)"""
     refl, modules = r if r else (None, [])
-    h = {'vk': TOOLS, 'inputs': INPUTS, 'raw': RAW, 'val': VAL_ID, 'key': key, 'stage': STAGE_OF[key], 'st': st, 'err': err, 'ps_inputs': sorted(ps_in) if ps_in is not None else None,
+    h = {'vk': TOOLS, 'inputs': INPUTS, 'raw': RAW, 'zstd': ZSTD_LEVEL, 'val': VAL_ID, 'key': key, 'pairs': PAIR_TAG.get(key), 'stage': STAGE_OF[key], 'st': st, 'err': err, 'ps_inputs': sorted(ps_in) if ps_in is not None else None,
          'refl': refl, 'modules': [[variant, size, len(stored), codec] for variant, size, stored, codec, _ in modules]}
     if refl and refl.get('reused'): h['reused'] = refl['reused']
     j = json.dumps(h, separators=(',', ':')).encode()
@@ -1068,7 +1086,8 @@ def close_packs():
 def fin(key, bd, job, c1, xerr):
     if key in xerr or not os.path.exists(os.path.join(bd, key + '.spv')): return key, 'translation failed', xerr.get(key, 'no spv'), None
     try: return (key,) + finish(key, bd, job, c1)
-    except (ValueError, KeyError, IndexError, StopIteration) as e: return key, 'reflection failed', f'{type(e).__name__}: {e}'[:160], None
+    except (MemoryError, OSError, Stop): raise   # the machine's or a stop, not the shader's: no result, a rerun translates it again
+    except Exception as e: return key, 'reflection failed', f'{type(e).__name__}: {e}'[:160], None   # any error of one shader's module (a TypeError of a module the post-passes do not expect, say) is that shader's, not the build's: it stopped every rerun
 
 
 def stopped(): return False   # (a worker's says whether the parent wants it to stop: serve)   # pyright: ignore[reportRedeclaration]  # PEANUTS(upstream-candidate): the worker deliberately replaces the parent stop predicate.

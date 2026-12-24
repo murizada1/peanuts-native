@@ -41,7 +41,7 @@ final class SmallerApp {
 
     /** Home's scan (Library.kits): the library's games and the packs of the built ones */
     static void offer(Activity a, List<String> titleIds, Map<String, File> packs) {
-        if (asked || !Kits.remote() || !PeanutsPrefs.setupDone(a) || LayoutChoice.asking()) return;   // one question a start
+        if (asked || !Kits.remote() || !PeanutsPrefs.setupDone(a) || LayoutChoice.asking() || KitsUi.asking()) return;   // one question a start
         int times = prefs(a).getInt("asked", 0);
         if (!due(true, Kits.allowed(a), prefs(a).getBoolean("answered", false), times, packs.values())) return;
         asked = true;
@@ -69,7 +69,8 @@ final class SmallerApp {
                 .setPositiveButton("Download for my games, " + BuildLogBundle.size(bytes), (d, w) -> {
                     prefs(a).edit().putBoolean("answered", true).apply();
                     PeanutsPrefs.kitsAhead(a, "mine");
-                    if (Kits.allow(a, true)) { KitsAhead.schedule(a); KitsAhead.now(a); KitsUi.download(a, null); }   // the download in its dialog, not unseen (KitsUi.progress)
+                    KitsAhead.allow(a, true);
+                    KitsUi.download(a, null);   // the download in its dialog, not unseen (KitsUi.progress)
                 })
                 .setNegativeButton("Ask me when I build", (d, w) -> prefs(a).edit().putBoolean("answered", true).apply());
         b.show();

@@ -197,7 +197,7 @@ class Index2021:
         k = i
         while need:
             back = struct.unpack_from('<H', d, r)[0]
-            if not back: raise Error(f'file {i}: a path prefix with no record behind it')
+            if not back or back > k: raise Error(f'file {i}: a path prefix with no record behind it')
             k -= back; r = self.rec(k)
             have = min(need, d[r + 2])
             out[have:need] = self.chars(k, r)[:need - have]
@@ -247,13 +247,14 @@ class Index:
     def name(self, i):
         d = self.d; r = self.rec(i); need = d[r + 2]; out = bytearray(need)
         if need:
-            k = i - struct.unpack_from('<H', d, r)[0]
-            while True:
+            last = i; k = i - struct.unpack_from('<H', d, r)[0]
+            while True:   # each step goes strictly back (a back distance of 0 would never end)
+                if not 0 <= k < last: raise Error(f'file {i}: a path prefix with no record behind it')
                 s = self.rec(k); have = min(need, d[s + 2])
                 for j in range(need - have): out[have + j] = (k - d[s + 0xd + j]) & 0x7f
                 need = have
                 if not need: break
-                k -= struct.unpack_from('<H', d, s)[0]
+                last = k; k -= struct.unpack_from('<H', d, s)[0]
         o = r + 0xd
         while d[o]:
             out.append((i - d[o]) & 0x7f); o += 1
@@ -343,6 +344,18 @@ def zstd_mod():
     return zstd
 
 
+def unzstd(d, n):
+    """The zstd frames d, as compression.zstd.decompress gives them, refused once they give more than n bytes (the member's u32 size): a frame that inflates
+    further is never decompressed past that. Fewer bytes than n are returned as they are"""
+    z, out = zstd_mod(), bytearray()
+    while True:
+        dec = z.ZstdDecompressor(); out += dec.decompress(d, max_length=n + 1 - len(out))
+        if len(out) > n: raise Error(f'a zstd member gives more than its {n} bytes')
+        if not dec.eof: raise z.ZstdError('Compressed data ended before the end-of-stream marker was reached')
+        d = dec.unused_data
+        if not d: return bytes(out)
+
+
 def undo(d):
     """A member, unpacked by the kind in its first byte, as the game does (nro0+0x1237c80). Anything else is the member itself"""
     if not d: return d
@@ -356,7 +369,7 @@ def undo(d):
             out.append(undo(d[at:at + s])); at += (s + 15) & ~15
         return b''.join(out)
     if k == 0x94 and len(d) >= 8: return lz4.block.decompress(d[8:], uncompressed_size=struct.unpack_from('<I', d, 4)[0])
-    if k == 0x5a and d[:4] == b'Z\0\0\0': return zstd_mod().decompress(d[8:])
+    if k == 0x5a and d[:4] == b'Z\0\0\0' and len(d) >= 8: return unzstd(d[8:], struct.unpack_from('<I', d, 4)[0])
     if k == 0x50 and len(d) >= 8: return lz_undo(d, 8)
     if k == 0x60 and len(d) >= 4: return lz_undo(d, 4)
     if k in (0x70, 0x80) and len(d) >= 0x10: return d[0x10:]

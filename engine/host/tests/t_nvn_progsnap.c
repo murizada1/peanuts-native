@@ -9,7 +9,7 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-// a BindProgram record as nvn_record.c lays it out: the record, then the copy
+// a BindProgram record and the copy it names (the host's since DRAGON QUEST XI S, nvn_record.c ps_bind; here side by side)
 typedef struct { p_bind_program r; prog_snap_t s; } snap_rec;
 static void record_bind(snap_rec *b, const prog_t *p, const uint8_t (*key)[8], uint8_t ok) { b->r.prog = nvn_prog_snap(&b->s, p, key, ok); b->r.stages = 0x1f; }
 // a queue's program bindings as vka_dstate holds them (vka.h: bst, cprog, pown) and the replay's bind (vka_dstate.c own_prog, vka_state_op OP_BIND_PROGRAM)
@@ -91,6 +91,23 @@ int main(void) {
     CHECK(nvn_prog_bound_gone(q2.bst[3], &(prog_t){0}, 103), "a finalize of the serial left the queue's own copy bound");
     // the program object itself (not a record's copy) is bound as it is, so prog_unbind still drops it at its finalize
     q_bind(&q2, &other, 0x1); CHECK(q2.bst[0] == &other, "the program object itself was copied into the queue's pool");
+
+    // the copy is the host's, one per serial (nvn_record.c ps_bind), so the record is as small as before the copy came: DRAGON QUEST XI S's pipeline command buffer
+    // is a fixed block and its memory callback asserts, and the copy inside the record (192 bytes for 24) ran it out
+    CHECK(sizeof(p_bind_program) == 16, "a BindProgram record's payload is %zu bytes, not 16: the copy belongs to the host, not in the game's command memory", sizeof(p_bind_program));
+    prog_snap_chunk *chunks = NULL; prog_t pg = {.magic = PROG_MAGIC, .nstage = 2, .serial = 300, .sd = {{0x4045554e00, ctl0}, {0x4045554f00, ctl1}}};
+    prog_snap_t *s0 = nvn_prog_snap_new(&chunks); nvn_prog_snap(s0, &pg, NULL, 0);
+    CHECK(nvn_prog_snap_same(s0, &pg, NULL, 0), "a second bind of an unchanged program would make another copy");
+    CHECK(!nvn_prog_snap_same(s0, &pg, (const uint8_t (*)[8])key, 3), "keys made after the first bind do not reach the next bind's copy");
+    prog_snap_t *s1 = nvn_prog_snap_new(&chunks); nvn_prog_snap(s1, &pg, (const uint8_t (*)[8])key, 3);
+    CHECK(nvn_prog_snap_same(s1, &pg, (const uint8_t (*)[8])key, 3) && key_of(&s1->p, 1) == k1 && key_of(&s0->p, 1) == 0, "the copy with keys is not the one found again, or the first copy changed under its records");
+    prog_t pg2 = pg; pg2.serial = 301; CHECK(!nvn_prog_snap_same(s1, &pg2, (const uint8_t (*)[8])key, 3), "a program set again (a new serial) found the old copy");
+    pg2 = pg; pg2.sd[1].control = ctl0; CHECK(!nvn_prog_snap_same(s1, &pg2, (const uint8_t (*)[8])key, 3), "an object whose stages changed found the old copy");
+    // copies stay where they are while more are made (records name them), over more than one chunk
+    const prog_snap_t *first = s0; unsigned bad = 0;
+    for (unsigned i = 0; i < 3 * PROG_SNAP_CHUNK; i++) { prog_t pi = {.magic = PROG_MAGIC, .nstage = 1, .serial = 1000 + i}; prog_snap_t *si = nvn_prog_snap_new(&chunks); if (!si) { bad++; continue; } nvn_prog_snap(si, &pi, NULL, 0); bad += si->p.serial != 1000 + i; }
+    CHECK(!bad && first->p.serial == 300 && first->p.sd[1].control == ctl1 && s1->p.serial == 300, "a copy moved or changed when later copies were made");
+    while (chunks) { prog_snap_chunk *nx = chunks->next; free(chunks); chunks = nx; }
 
     free(game);
     if (fails) { printf("t_nvn_progsnap: %d failure(s)\n", fails); return 1; }

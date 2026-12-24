@@ -52,7 +52,7 @@ final class Readiness {
         @Override public String toString() { return "[" + status + "] " + title + ": " + message; }
     }
 
-    /** What the host needs whatever the game: vka_dev.c stops without the first ones (Vulkan 1.3, the queue, timeline semaphores, dynamic rendering), and without
+    /** What the host needs or uses whatever the game: vka_dev.c stops without the first ones (Vulkan 1.3, the queue, timeline semaphores, dynamic rendering), and without
      *  placed memory maps, update-after-bind texture tables or a swapchain it runs but draws or shows nothing (its [RED] lines say so) */
     static final List<Req> HOST = Collections.unmodifiableList(List.of(
             new Req(true, "android.sdk", "33", "Android 13 or newer: games need it (the app itself runs on Android 12)"),   // Android 12 (the reason shows only when the row fails, below API 33)
@@ -67,7 +67,9 @@ final class Readiness {
             new Req(true, "feature.memoryMapPlaced", "1", "Placed memory maps: the game's GPU memory is mapped at the game's own addresses; without them nothing is drawn"),
             new Req(true, "feature.descriptorBindingSampledImageUpdateAfterBind", "1", "Texture tables (update after bind): the game's texture pools live in them"),
             new Req(true, "feature.descriptorBindingPartiallyBound", "1", "Texture tables (partially bound): the game's texture pools live in them"),
-            new Req(true, "feature.runtimeDescriptorArray", "1", "Texture tables (runtime arrays): the game's texture pools live in them")));
+            new Req(true, "feature.runtimeDescriptorArray", "1", "Texture tables (runtime arrays): the game's texture pools live in them"),
+            // degraded: the game still starts and plays (GitHub #3330, #3365: a PowerVR BXM-8-256, which has none of them, was called ready)
+            new Req(false, "feature.textureCompressionBC", "1", "BC textures: most games keep their pictures in BC1 to BC7 formats, which are read as they are; without them those pictures are missing or black")));
 
     /** A profile's req rows as build.gradle hands them over (Profile.reqs): "level|fact|min|what" rows, ';' between them; a malformed row is skipped */
     static List<Req> parseReqs(String table) {
@@ -281,7 +283,7 @@ final class Readiness {
         try { v = Long.decode(f.getOrDefault("driver.version", "").trim()); } catch (NumberFormatException e) { return null; }
         switch (f.getOrDefault("driver.id", "").trim()) {
             case "8": return "Qualcomm " + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_QUALCOMM_PROPRIETARY
-            case "13": return "Turnip " + ((v >> 22) & 0x3ff) + "." + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_MESA_TURNIP
+            case "18": return "Turnip " + ((v >> 22) & 0x3ff) + "." + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_MESA_TURNIP
             default: return null;
         }
     }

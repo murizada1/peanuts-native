@@ -57,7 +57,9 @@ void nxin_stick_ex(float x, float y, float deadzone, float anti_deadzone, int32_
 
 // Each stick its own dead zone, anti-dead zone and range (the launcher's Controllers page, per controller): range < 1 reaches full tilt before the edge
 // (a worn stick), > 1 needs more than the edge's travel; 0.5..1.5, 1 is Android's own. [0] the left stick, [1] the right
-typedef struct { float dz[2], anti[2], range[2]; } nxin_sticks;
+// invert: the right stick's axes turned over, NXIN_INVERT_* bits
+enum { NXIN_INVERT_RX = 1, NXIN_INVERT_RY = 2 };
+typedef struct { float dz[2], anti[2], range[2]; int invert; } nxin_sticks;
 // A controller's range while the player has set none (PadSetup.RANGE in the launcher): a Switch reports full tilt a little before the rim, and a pad whose stick
 // stops at 0.89 of its axes in one direction never did. Pikmin 3 Deluxe's captain starts to walk only from about 0.95
 #define NXIN_RANGE 0.87f
@@ -84,12 +86,17 @@ typedef struct {
     uint64_t pressed[NXT_MAX];      // what each control holds now (buttons), for the launcher's drawing
     float sx[2], sy[2];             // stick deflection, -1..1, y up
     int pair, diagonal, dpad_slide, method, contact;   // the feel, nxin_touch_tune
+    int invert;                     // the right stick's axes turned over for the game (NXIN_INVERT_* bits); sx / sy stay as the thumb is, for the drawing
+    float wide[NXT_MAX], tall[NXT_MAX]; int centre[NXT_MAX];   // each D-pad's shape, nxin_touch_dpad_shape (0: as round)
 } nxin_touch;
 void nxin_touch_init(nxin_touch *t);              // the default layout, enabled, 16:9 screen, picture full screen
 void nxin_touch_default_layout(nxin_touch *t);
 // A layout of the launcher's own (it draws the controls): n controls (at most NXT_MAX), or the default layout when n <= 0. Pointers on the old layout are let go
 // (bit 1 / 2 of the return say whether the pad / touchscreen changed, as nxin_touch_event); *kept is the number of controls now
 int nxin_touch_set_layout(nxin_touch *t, const nxhost_touch_control *c, int n, int *kept);
+// A D-pad's shape (control i of the layout): how far it reaches across and up and down, in its radii (0.5 to 1.5; 1, 1 is round), and whether its centre
+// presses too (the direction a touch lies in; 0: a dead spot of 0.2 radii in the middle). A new layout is round again. Returns 0 when control i is not a D-pad
+int nxin_touch_dpad_shape(nxin_touch *t, int i, float wide, float tall, int centre);
 // One pointer event: action is MotionEvent's (masked), id its pointer id, x / y normalized screen coordinates. Returns bit 1 when the pad state changed, bit 2 when the touchscreen did
 int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y);
 int nxin_touch_event2(nxin_touch *t, int action, int id, float x, float y, float size);   // with the contact's size (nxin_pointer)
@@ -114,3 +121,13 @@ void nxin_motion_to_switch(int rotation, const float acc_ms2[3], const float gyr
 // shaking lasts until 120 ms after the last hit. Returns 1 while shaking
 typedef struct { float g[3], thr; int init; uint64_t last_ns, hit_ns; } nxin_shake;
 int nxin_shake_feed(nxin_shake *s, const float acc_g[3], uint64_t t_ns);
+// A sensor's clock behind the host's (GitHub issue #3256). Android stamps a sensor event on CLOCK_BOOTTIME, but a sensor hub's own clock can fall seconds behind it across
+// deep sleep and be slewed back over minutes: an AYN Thor's gyroscope samples came 13 s "late" after its lid was closed for 27 minutes, 0.9 s less every minute, and the host
+// dropped every one as stale (hle_hid.c motion_set: more than 300 ms old), so the gyroscope did nothing in the game for a quarter of an hour. A read's newest sample cannot
+// really be that old: the sensor queue wakes its thread for each batch (delivery takes about 2 ms, at most about 20). Feed each read's lag (now minus its newest sample's time
+// on the host clock): the smallest lag of the last 0.5 to 1 s is the clock's, and what of it exceeds NXIN_SENSOR_LAG_OK_NS is returned, to add to the times of that read's
+// samples (their spacing kept). One late read among prompt ones (the thread held up, a backlog) moves nothing. A workaround: the sensor's clock is the platform's (its sensor hub
+// and HAL) and cannot be set right here, so the host corrects for it
+enum { NXIN_SENSOR_WINDOW_NS = 500000000, NXIN_SENSOR_LAG_OK_NS = 20000000 };
+typedef struct { uint64_t t0; int64_t cur, prev; int have_cur, have_prev; } nxin_sensor_skew;
+int64_t nxin_sensor_skew_feed(nxin_sensor_skew *s, uint64_t now_ns, int64_t lag_ns);

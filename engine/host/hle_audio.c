@@ -39,6 +39,7 @@ typedef struct {
     _Atomic uint64_t cb_n;             // device callbacks of this output (the watchdog's evidence that the device still plays it)
     uint64_t wd_n, wd_t;               // watchdog: callback count last seen and when it last moved (under g_aos_lock)
     int stalled, retry_ms; uint64_t retry_at;   // the device stopped calling back (or would not start): the silent sink stands in and the watchdog retries the AudioUnit at retry_at, backing off
+    _Atomic uint64_t played_bytes;     // bytes consumed from queued guest buffers since open (GetAudioOutPlayedSampleCount)
     int host_out;                      // the in-process audio renderer's output (dm_pcmout_open): no feeder ring by default (aa_open)
 } aout;
 
@@ -90,7 +91,7 @@ static void *event_notify(void *p) {
 // Take n bytes from the pending queue and hand them to the output side; once a whole block has played, move it to released and notify the ordinary thread.
 static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad) {   // pad 0 (the feeder thread, aa_feeder) takes what is queued, counts and pads nothing, and returns the bytes it took; pad 1 is the callback's
     int released = 0;
-    int16_t *s16 = (int16_t *)dst; const uint64_t n0 = n;
+    int16_t *s16 = (int16_t *)dst; const uint64_t n0 = n; uint64_t played = 0;
     uint32_t qh = atomic_load_explicit(&a->q_head, memory_order_relaxed);
     while (n) {
         uint32_t qt = atomic_load_explicit(&a->q_tail, memory_order_acquire);
@@ -101,7 +102,7 @@ static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad) {   // pad 0 
         gbuf *b = a->q[qh & (QMAX - 1)];
         uint64_t k = b->size - a->pos; if (k > n) k = n;
         memcpy(dst, (uint8_t *)b->ptr + a->pos, k);
-        dst += k; n -= k; a->pos += k;
+        dst += k; n -= k; a->pos += k; played += k;
         if (a->pos >= b->size) {
             uint32_t rw = atomic_load_explicit(&a->rel_tail, memory_order_relaxed);
             uint32_t rr = atomic_load_explicit(&a->rel_head, memory_order_acquire);
@@ -119,6 +120,7 @@ static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad) {   // pad 0 
         float v; memcpy(&v, &vb, 4);
         for (uint64_t i = 0; i < ns; i++) { float x = s16[i] * v; s16[i] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x); }
     }
+    if (played) atomic_fetch_add_explicit(&a->played_bytes, played, memory_order_relaxed);
     if (released) {
         if (a->event) notify_release(a);   // the notify thread only signals the guest's event: outputs without one (the host's renderer output, games that poll) need no wake-up
         if (a->rel_sem) plat_sem_signal(a->rel_sem);
@@ -556,6 +558,10 @@ HLE_FORCE("_ZN2nn5audio16GetAudioOutStateEPKNS0_8AudioOutE", "playback state", i
 HLE_FORCE("_ZN2nn5audio22GetAudioOutBufferCountEPKNS0_8AudioOutE", "buffers appended and not yet played to the end (the one playing included)", unsigned, h_au_BufCount, const void *g) {
     aout *a = ao(g);
     return atomic_load_explicit(&a->q_tail, memory_order_acquire) - atomic_load_explicit(&a->q_head, memory_order_acquire);
+}
+HLE_FORCE("_ZN2nn5audio28GetAudioOutPlayedSampleCountEPKNS0_8AudioOutE", "sample-frames played since open", uint64_t, h_au_PlayedSamples, const void *g) {
+    const aout *a = ao(g);
+    return atomic_load_explicit(&a->played_bytes, memory_order_acquire) / (2 * (uint64_t)a->ch);
 }
 HLE_FORCE("_ZN2nn5audio21GetAudioOutSampleRateEPKNS0_8AudioOutE", "sample rate", int, h_au_Rate, const void *g) { (void)ao(g); return RATE; }
 HLE_FORCE("_ZN2nn5audio23GetAudioOutChannelCountEPKNS0_8AudioOutE", "channel count", int, h_au_Ch, const void *g) { return ao(g)->ch; }

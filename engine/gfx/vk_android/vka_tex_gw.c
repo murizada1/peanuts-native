@@ -69,7 +69,7 @@ static void gw_grow(void) {
 }
 
 uint64_t g_gw_done;   // (under g_tmu) vka_done() as the last vka_tex_prepare read it for the done writes it dropped (vka_tex_gw_tbuf_pending)
-_Atomic int g_gw_tb;   // the entries of g_gw that are a storage texel buffer's stores (GW_OPAQUE with value 1: vka_tex_gw_tbuf), so vka_tex_gw_tbuf_pending need not look when there is none. Changed under g_tmu
+_Atomic int g_gw_tb;   // the entries of g_gw that are a storage texel buffer's stores (GW_OPAQUE with value 1: vka_tex_gw_tbuf), so vka_tex_gw_tbuf_pending need not look when there is none, and answers a lookup of all of memory (0, UINT64_MAX) from the count alone. Changed under g_tmu
 static _Atomic uint64_t g_gw_other;   // writes to g_gw that are not inline updates (copies, fills, opaque writes, raw global stores): a shadow of a uniform buffer made before one is stale (vka_ub_defer.h memo)
 uint64_t vka_tex_gw_other(void) { return atomic_load_explicit(&g_gw_other, memory_order_relaxed); }
 int vka_tex_gw_has(void) { return atomic_load_explicit(&g_ngw_atom, memory_order_acquire) != 0; }
@@ -115,7 +115,13 @@ int vka_tex_gw_tbuf_pending(uint64_t addr, uint64_t n) {
     int r = 0;
     // (none kept: nothing to look for. Most games never store through a texel buffer, and this is asked for every read-only texel buffer of every draw. The stores
     // are recorded by the thread that asks, so a count read as 0 here is 0)
-    if (!atomic_load_explicit(&g_gw_tb, memory_order_relaxed)) return 0;
+    int tb = atomic_load_explicit(&g_gw_tb, memory_order_relaxed);
+    if (!tb) return 0;
+    // All of memory: whether any such store is pending anywhere, answered by the count (every entry left after a prepare has fence 0 or a fence after g_gw_done;
+    // a prepare's drop is followed by the next prepare's snapshot). The callers ask this once per stage's bindings and once per draw's images to skip the work
+    // below: walking the whole address table and candidates for it was tens of microseconds a draw with thousands of pending writes (Marvel Ultimate Alliance 3:
+    // 10 fps on an Adreno 740 where the old newest-first scan stopped at the first entry in 30 fps)
+    if (addr == 0 && n == UINT64_MAX) return 1;
     if (!gwf_may_hit(&g_gwtbf, addr, n)) return 0;   // lock-free chunk filter
     pthread_mutex_lock(&g_tmu);
     // The newest completed fence as this submission's prepare read it (g_gw_done), not as it is now: the fence watcher raises it at any moment, and an answer that

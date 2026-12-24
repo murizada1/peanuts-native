@@ -1,5 +1,6 @@
 package dev.peanuts.app;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -250,7 +251,14 @@ final class ShaderLibs {
         return (paused ? "Ready · shader update paused" : "Ready · updating shaders") + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
+    /** What a time says while the count of shaders is not known: 0 is Profile.shaderTotal of a game a .pnk kit adds (PnkStore.overlayIndex), not a game without shaders */
+    private static final String UNKNOWN_MINUTES = "a few minutes to over half an hour";
+
+    /** The shaders a Prepare makes, for a sentence: "22,852 shaders", or "the game's shaders" while the count is not known (0) */
+    static String countText(Locale l, int n) { return n > 0 ? String.format(l, "%,d shaders", n) : "the game's shaders"; }
+
     static String minutesText(int n) {
+        if (n <= 0) return UNKNOWN_MINUTES;
         int[] m = minutes(n);
         return String.format(Locale.ROOT, "about %d-%d minutes", m[0], m[1]);
     }
@@ -260,6 +268,7 @@ final class ShaderLibs {
      * (Donkey Kong Bananza 74 s, ONDEVICE.md "Phone test status") and the shaders step as {@link #minutes}. DKB (22,852 shaders) 24-45, Mario Kart World (11,604) 16-30
      */
     static String jobMinutesText(int n) {
+        if (n <= 0) return UNKNOWN_MINUTES;
         int[] m = minutes(n);
         return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 2, m[1] + 5);
     }
@@ -293,6 +302,27 @@ final class ShaderLibs {
 
     /** The profile's keys that a dump of one of its registered builds may lack: column 1 of games/&lt;title ID&gt;/shader_optional.tsv (scripts/pack_android.py optional_keys) */
     static final String OPTIONAL = "shader_optional.tsv";
+
+    /** Compare the ordered rows as shader_split.py tables_data does. Older profiles use different comment text.
+     * Keep just the current rows in memory: two 100 MiB maps as lists of strings exhausted the packer's 512 MiB heap. */
+    static boolean sameMapRows(File want, File have) throws IOException {
+        try (BufferedReader a = Files.newBufferedReader(want.toPath(), StandardCharsets.UTF_8);
+             BufferedReader b = Files.newBufferedReader(have.toPath(), StandardCharsets.UTF_8)) {
+            while (true) {
+                String left = nextMapRow(a), right = nextMapRow(b);
+                if (left == null) return right == null;
+                if (!left.equals(right)) return false;
+            }
+        }
+    }
+
+    private static String nextMapRow(BufferedReader reader) throws IOException {
+        String line;
+        do {
+            line = reader.readLine();
+        } while (line != null && line.startsWith("#"));
+        return line;
+    }
 
     /** The keys of a shader_map.tsv (column 4 of its package rows, as pack_android.py map_keys reads them) */
     static Set<String> mapKeys(File map) throws IOException {

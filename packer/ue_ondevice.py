@@ -8,7 +8,7 @@
 #     served before the SDK starts, no boot): a process of its own, nxpack_worker under the linker (DM_UE_HOST, as the split's pool workers) loading the library (DM_UE_HOST_LIB) and calling
 #     nxhost_main with the rewritten modules (DM_UE_MODULES, the pack folder), requests over its stdin / stdout (uepak.OodleHost's protocol). The results are the job output uepak.finish reads.
 # A folder whose stamp matches the paks is reused, as on the Mac.
-import os, shlex, struct, subprocess, sys, tempfile, time
+import hashlib, os, shlex, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, HERE)
 import uepak
@@ -53,6 +53,14 @@ def stamp(romfs):
     return ''.join(sorted(out))
 
 
+def tools_line():
+    """The stamp's line for the tools that decode: a hash of uepak.py, ue_ondevice.py and ooz_split.py, so archives an older reader or decoder made are made again"""
+    h = hashlib.sha256()
+    for f in ('uepak.py', 'ue_ondevice.py', 'ooz_split.py'):
+        with open(os.path.join(HERE, f), 'rb') as src: h.update(f.encode() + b'\0' + hashlib.sha256(src.read()).digest())
+    return f'tools\t{h.hexdigest()[:16]}\n'
+
+
 def rmtree(p):
     """<p> and everything in it. A file already gone is no error: macOS on an exFAT or FAT drive removes a file's AppleDouble ._<name> with it, so the walk's
     listing of that ._ entry is stale by its turn (a Mac build of FINAL FANTASY RESONANCE onto such a drive stopped here)"""
@@ -69,7 +77,7 @@ def decode(romfs, main_nso, out):
     """<out> holds the decoded shader code archives of the RomFS's paks (made now, or kept from an earlier run with the same paks); → out"""
     import ooz_split
     ooz = ooz_split.argv()   # PEANUTS: the ooz worker in place of the game's own decoder (below)
-    st = stamp(romfs) + ('decoder\tooz\n' if ooz else '')   # PEANUTS: archives ooz decoded are reused only by a split that may take ooz's output (ooz_split.py)
+    st = stamp(romfs) + ('decoder\tooz\n' if ooz else '') + tools_line()   # PEANUTS: archives ooz decoded are reused only by a split that may take ooz's output (ooz_split.py)
     sf = os.path.join(out, 'stamp')
     if os.path.isfile(sf) and open(sf).read() == st:
         if ooz: ooz_split.mark()   # PEANUTS: their shaders count only once the split's tables are the profile's

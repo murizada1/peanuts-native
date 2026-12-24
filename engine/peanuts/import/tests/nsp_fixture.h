@@ -281,8 +281,7 @@ static void fx_patch(const FxBuf *virt, const FxSeg *seg, int nseg, FxSec *S) {
     uint64_t data = S->body.n; const uint32_t per = 0x3FF0 / 0x14, nb = (nr + per - 1) / per;
     S->nsub = 3; S->sub[0].off = 0; S->sub[0].cv = 0x71; S->sub[1].off = (data / 3) & ~15ull; S->sub[1].cv = 0x72; S->sub[2].off = (2 * data / 3) & ~15ull; S->sub[2].cv = 0x75;
     if (S->sub[1].off == 0 || S->sub[2].off == S->sub[1].off) S->nsub = 1;
-    if (!data) S->nsub = 0;   // the patch carries nothing: no subsection, and no table of them (New Super Mario Bros. U Deluxe 1.0.2)
-    S->roff = data; S->rsize = (uint64_t)0x4000 * (1 + nb); S->soff = S->roff + S->rsize; S->ssize = data ? 0x8000 : 0;
+    S->roff = data; S->rsize = (uint64_t)0x4000 * (1 + nb); S->soff = S->roff + S->rsize; S->ssize = 0x8000;
     size_t t = fx_put(&S->body, NULL, (size_t)S->rsize);
     fx_w32(S->body.p + t + 4, nb); fx_w64(S->body.p + t + 8, virt->n);
     for (uint32_t b = 0; b < nb; b++) {
@@ -290,7 +289,6 @@ static void fx_patch(const FxBuf *virt, const FxSeg *seg, int nseg, FxSec *S) {
         fx_w32(bk + 4, ne); fx_w64(bk + 8, b + 1 < nb ? r[per * (b + 1)].v : virt->n);
         for (uint32_t j = 0; j < ne; j++) { const R *x = &r[per * b + j]; uint8_t *e = bk + 0x10 + 0x14 * j; fx_w64(e, x->v); fx_w64(e + 8, x->p); fx_w32(e + 16, x->patch); }
     }
-    if (!data) { free(r); return; }
     t = fx_put(&S->body, NULL, (size_t)S->ssize);
     fx_w32(S->body.p + t + 4, 1); fx_w64(S->body.p + t + 8, data);
     fx_w32(S->body.p + t + 0x4000 + 4, (uint32_t)S->nsub);
@@ -388,7 +386,6 @@ static void fx_name(char *out, size_t n, int i, const char *tag) {
     else if (i == 10) snprintf(out, n, "sound/\xe9\x9f\xb3\xe6\xa5\xbd.bin");
     else snprintf(out, n, "%s%s%03d.bin", dirs[i % 9], tag, i);
 }
-static int fx_update_same;   // fx_game: the update changes the program only, its RomFS is the base's whole (one relocation, nothing carried)
 static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t tid, int compressed, int xci, FxGame *g) {
     enum { NB = 64 };
     memset(g, 0, sizeof *g); g->tid = tid;
@@ -427,7 +424,6 @@ static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t 
         if (compressed && i % 2) { f->size = 500 + fx_rand() % 90000; f->base = (int64_t)(fx_rand() % (bbody.n - f->size)); f->data = bbody.p + f->base; }
         else { f->size = fx_sizes[(i * 3 + 1) % 20]; f->data = fx_bytes((size_t)f->size); }
     }
-    if (fx_update_same) { memcpy(g->uf, g->bf, NB * sizeof *g->uf); g->nuf = NB; }
     fx_romfs(g->uf, g->nuf, &g->uimg);
     for (int i = 0; i < g->nuf; i++) if (g->uf[i].base >= 0 && g->uf[i].size) { seg[ns].v = g->uf[i].at; seg[ns].len = g->uf[i].size; seg[ns++].b = (uint64_t)g->uf[i].base; }
     FxNca un; memset(&un, 0, sizeof un); FxBuf virt = {0}; S = &un.sec[1];
@@ -435,8 +431,7 @@ static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t 
     S->present = 1; S->fs_type = NX_FS_ROMFS; S->crypt = 4; S->data_off = FX_HASH;
     { uint8_t *hash = fx_bytes(FX_HASH); fx_put(&virt, hash, FX_HASH); free(hash); }
     // the patch's hash layers are of the patched image (virt), which the patch carries: they are written into virt before it is cut into the patch
-    if (fx_update_same) { FxSeg all = { .v = 0, .len = bbody.n, .b = 0 }; free(virt.p); memset(&virt, 0, sizeof virt); fx_put(&virt, bbody.p, bbody.n); memcpy(S->hinfo, bn.sec[1].hinfo, sizeof S->hinfo); S->hinfo_set = 1; fx_patch(&virt, &all, 1, S); }
-    else if (compressed) { int np; fx_compress(&g->uimg, seg, ns, &virt, pseg, &np, &S->toff, &S->tsize, &S->tcnt); fx_layers(&virt, NX_FS_ROMFS, FX_HASH, S->hinfo); S->hinfo_set = 1; fx_patch(&virt, pseg, np, S); }
+    if (compressed) { int np; fx_compress(&g->uimg, seg, ns, &virt, pseg, &np, &S->toff, &S->tsize, &S->tcnt); fx_layers(&virt, NX_FS_ROMFS, FX_HASH, S->hinfo); S->hinfo_set = 1; fx_patch(&virt, pseg, np, S); }
     else { fx_put(&virt, g->uimg.p, g->uimg.n); for (int i = 0; i < ns; i++) seg[i].v += FX_HASH; fx_layers(&virt, NX_FS_ROMFS, FX_HASH, S->hinfo); S->hinfo_set = 1; fx_patch(&virt, seg, ns, S); }
     fx_title(k, g->upd, tid + 0x800, tid, 1, 0x20000, &un, 0, 0, 0);
     free(virt.p); free(seg); free(pseg); free(bn.sec[0].body.p); free(bn.sec[1].body.p); free(un.sec[0].body.p); free(un.sec[1].body.p);

@@ -24,7 +24,7 @@ def magic():
 
 def write_result(d, key, st, err, refl=None, modules=()):
     """As vk_android_build.py write_result (the same keys in the same order, the same separators)"""
-    h = {'vk': 'bdf12a2caade', 'inputs': '0123456789ab', 'raw': False, 'val': 'v2025.1', 'key': key, 'stage': 'ps', 'st': st, 'err': err, 'ps_inputs': None,
+    h = {'vk': 'bdf12a2caade', 'inputs': '0123456789ab', 'raw': False, 'zstd': 19, 'val': 'v2025.1', 'key': key, 'stage': 'ps', 'st': st, 'err': err, 'ps_inputs': None,
          'refl': refl, 'modules': [[v, len(b), len(b), 0] for v, b in modules]}
     j = json.dumps(h, separators=(',', ':')).encode()
     with open(d / f'{key}.r', 'wb') as f:

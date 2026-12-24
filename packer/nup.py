@@ -7,7 +7,7 @@ A package is named as peanuts-docs/development/android/NUP.md says: `<file>.nup:
 `game.nup:update/458752/exefs/main`). `<file>.nup:` alone is the container's root, whose folders are `base`, `update` and `addon`.
 
 Open() checks the file per SPEC §6.1 before anything is read from it: the superblock, the TOC's SHA-256 (before any TOC value is used), the bounds of every
-record, extent and name, the regions not overlapping, the tree (sorted, unique, acyclic), and it refuses an unknown codec, package kind (>= 5) or flags bit.
+record, extent and name, the regions not overlapping, the tree (sorted, unique, a tree per package), and it refuses an unknown codec, package kind (>= 5) or flags bit.
 A file's content is read through its record: codec 0 is a slice of the file (pread), codec 1 one zstd frame of the whole file. zstd is compression.zstd
 (Python 3.14, as on the Mac's environment and the phone's embedded CPython 3.14), else backports.zstd (the same API); it is imported on the first zstd file,
 so a raw-only file needs no zstd module. A small zstd file is decompressed into memory when it is first read, a large one is streamed (a seek back starts the
@@ -213,18 +213,17 @@ class Nup:
             if off < end: raise Error(f'{self.path}: overlapping extents at {off:#x}')
             end = off + stored
 
-    def _check_tree(self):   # no directory is its own descendant (a walk ends)
-        state = bytearray(self.nd)   # 0 unseen, 1 on the path, 2 done
+    def _check_tree(self):   # each package's directories form a tree (a walk ends and yields each path once); packages may share a directory
         for p in self.packages:
-            for r in (p.root, p.exefs, p.romfs):
-                if r == NONE or state[r]: continue
-                stack = [(r, iter(self._dir_kids(r)))]; state[r] = 1
+            seen = bytearray(self.nd)
+            for r in (p.root, p.exefs, p.romfs):   # exefs and romfs are the root's own children: walked from the root, skipped here
+                if r == NONE or seen[r]: continue
+                seen[r] = 1; stack = [r]
                 while stack:
-                    d, it = stack[-1]
-                    k = next((k for k in it if k < self.nd), None)
-                    if k is None: state[d] = 2; stack.pop(); continue
-                    if state[k] == 1: raise Error(f'{self.path}: directory {k} contains itself')
-                    if not state[k]: state[k] = 1; stack.append((k, iter(self._dir_kids(k))))
+                    for k in self._dir_kids(stack.pop()):
+                        if k < self.nd:
+                            if seen[k]: raise Error(f'{self.path}: directory {k} is reached twice in package {p.index} (a cycle or a shared directory)')
+                            seen[k] = 1; stack.append(k)
 
     # ---- records ----
     def _dir_kids(self, d):
@@ -297,7 +296,7 @@ class Nup:
             for n, d in own.items():
                 if d == NONE: kids.pop(n, None)
                 else: kids[n] = d
-            return sorted(kids.items(), key=lambda c: c[0].encode())
+            return sorted(kids.items(), key=lambda c: os.fsencode(c[0]))   # the name's own bytes: a name that is not UTF-8 sorts too
         if k >= self.nd: raise NotADirectoryError(errno.ENOTDIR, 'not a directory', self.path)
         return [(os.fsdecode(self.name(c)), c) for c in self._dir_kids(k)]
 
@@ -413,9 +412,16 @@ class _Zstd(io.RawIOBase):
     def _bad(self, got): return Error(f'{self.path}: zstd extent at {self.start:#x} gives {got} bytes, its record says {self.length}')
     def _load(self):
         with _Raw(self.path, self.start, self.stored) as r: comp = r.readall()
-        try: self.data = zstd().decompress(comp)
+        out = bytearray()   # every frame of the extent, as zstd's decompress and the host's reader (nup_image.h) take them, to one byte past the record's size in all:
+        try:                # a frame that inflates further is refused unread
+            while True:
+                d = zstd().ZstdDecompressor(); out += d.decompress(comp, max_length=self.length + 1 - len(out))
+                if len(out) > self.length or not d.eof: break
+                comp = d.unused_data
+                if not comp: break
         except Exception as e: raise Error(f'{self.path}: zstd extent at {self.start:#x}: {e}') from None
-        if len(self.data) != self.length: raise self._bad(len(self.data))
+        if len(out) != self.length or not d.eof: raise self._bad(len(out))
+        self.data = bytes(out)
         self.head = None
     def _prefix(self, n):
         """The file's first n bytes (n below its length), decompressed from as much of the extent as they need"""
@@ -446,8 +452,10 @@ class _Zstd(io.RawIOBase):
             if self.stream is None or self.stream.tell() > self.pos:
                 if self.stream is not None: self.stream.close()
                 self.stream = zstd().ZstdFile(_Raw(self.path, self.start, self.stored), 'rb')
-            if self.stream.tell() < self.pos: self.stream.seek(self.pos)
-            data = self.stream.read(want)
+            try:
+                if self.stream.tell() < self.pos: self.stream.seek(self.pos)
+                data = self.stream.read(want)
+            except zstd().ZstdError as e: raise Error(f'{self.path}: zstd extent at {self.start:#x}: {e}') from None   # a damaged frame, as _load says it
             if len(data) < want: raise self._bad(self.pos + len(data))
         buffer[:len(data)] = data; self.pos += len(data)
         return len(data)

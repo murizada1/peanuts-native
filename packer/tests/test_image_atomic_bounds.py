@@ -20,6 +20,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -33,6 +34,7 @@ XC = ['--msl', '--msl-version', '20300', '--msl-argument-buffers', '--msl-textur
 
 def cross(spv, msl):
     """spirv-cross as dmsh_build runs it: MSL 3.1 for a module with image atomics, which must come out as native texture atomics"""
+    if sys.platform != 'darwin': raise unittest.SkipTest('the in-repo spirv-cross is a Mac program')   # its callers run the translator first, so that part still runs
     subprocess.run([str(SPIRV_CROSS), *atomic.cross_args(XC, str(spv)), str(spv), '--output', str(msl)], check=True)
     source = atomic.check_msl(msl.read_text())
     assert '.atomic_fetch_' in source and 'access::read_write' in source, msl

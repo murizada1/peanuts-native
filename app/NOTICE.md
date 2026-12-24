@@ -3,12 +3,15 @@
 Banana Native (the Android launcher in `app` and the host it builds, `libnxhost.so`) is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
 which is MIT-licensed ([LICENSE](../LICENSE)).
 
+**Every APK is GPL-3.0 only, as a whole.** It carries the Rust library `libpeanuts_pack.so`, which links the GPL-3.0-only `pnk` crates (below), so
+the APK is distributed under the GNU General Public License, version 3, not "or later". The GPL-3.0-or-later parts named here keep that licence on their own.
+
 **The Android build that includes LSFG is GPL-3.0-or-later.** By default the host links Lossless Scaling frame generation, a C port of
 [Eden](https://git.eden-emu.dev/eden-emu/eden)'s implementation (itself based on [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)), in
-[`engine/gfx/vk_android/lsfg`](../engine/gfx/vk_android/lsfg/LICENSE.md), licensed GPL-3.0-or-later. An APK or `libnxhost.so` built with it is therefore distributed as a
-whole under the GNU General Public License, version 3 or later ([COPYING](../engine/gfx/vk_android/lsfg/COPYING)); whoever passes such an APK on must offer its
+[`engine/gfx/vk_android/lsfg`](../engine/gfx/vk_android/lsfg/LICENSE.md), licensed GPL-3.0-or-later. A `libnxhost.so` built with it is therefore distributed as a
+whole under the GNU General Public License, version 3 or later ([COPYING](../engine/gfx/vk_android/lsfg/COPYING)), and an APK that carries it under version 3 only (above); whoever passes such an APK on must offer its
 complete source (this repository at the commit in the build tag). The MIT files keep their MIT license on their own; the rest of nxnative (the Mac and iPhone
-builds) stays MIT. `./gradlew apk -PnxLsfg=false` builds an APK without LSFG; it is still GPL-3.0-or-later as a whole when it carries the on-device packer, whose translator is GPL too (below).
+builds) stays MIT. `./gradlew apk -PnxLsfg=false` builds an APK without LSFG; it is still a GPL work as a whole when it carries the on-device packer, whose translator is GPL too (below), and GPL-3.0 only by the Rust library.
 
 **The shader translator is GPL-3.0-or-later as a whole.** It translates Switch 2 task and mesh programs with
 [`InstEmitAmpereMesh.cs`](../third_party/ryujinx/src/Ryujinx.Graphics.Shader/Instructions/InstEmitAmpereMesh.cs), ported from
@@ -28,10 +31,31 @@ build shader libraries is the same GPL combined work.
 [`third_party/ooz`](../third_party/ooz/README.md) ([COPYING](../third_party/ooz/COPYING)). The packer loads it only in a worker process of the shader split,
 which talks to it over a pipe (`packer/ooz_split.py`); its source is that folder at the APK's commit.
 
+**The Rust library is GPL-3.0 as a whole.** Every APK carries `lib/arm64-v8a/libpeanuts_pack.so`, built from
+[`crates/`](../crates/Cargo.toml) (GPL-3.0-or-later) and the crates vendored unmodified in [`third_party/rust-vendor/`](../third_party/rust-vendor/README.md),
+each with its licence files in its folder. It reads and installs `.pnk` build kits with the `pnk` crates of
+[pnk-crates](https://github.com/davdxpx/pnk-crates) by davdxpx, which are GPL-3.0-only, so the library and every APK that carries it are distributed
+under the GNU General Public License, version 3 ([COPYING](../third_party/rust-vendor/pnk-1.0.0/LICENSE)), not "or later". The other crates keep their own
+permissive licences (the library links those its Android target needs: the proc-macro crates run only while it is built):
+
+| Licence | Crates |
+|---|---|
+| GPL-3.0-only | pnk 1.0.0, pnk-format 1.0.0, pnk-patchops 1.0.0, pnk-profile 1.0.0 |
+| (MIT OR Apache-2.0) AND Unicode-3.0 | unicode-ident 1.0.27 |
+| 0BSD OR MIT OR Apache-2.0 | adler2 2.0.1 |
+| Apache-2.0 OR MIT | base64ct 1.8.3, const-oid 0.9.6, der 0.7.10, ed25519 2.2.3, equivalent 1.0.3, indexmap 2.15.0, pkcs8 0.10.2, signature 2.2.0, spki 0.7.3, zeroize 1.9.2 |
+| Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | wasi 0.11.1+wasi-snapshot-preview1 |
+| BSD-3-Clause | curve25519-dalek 4.1.3, ed25519-dalek 2.2.0, subtle 2.6.1 |
+| MIT | generic-array 0.14.7, winnow 0.7.15, zmij 1.0.23 |
+| MIT OR Apache-2.0 | base64 0.22.1, block-buffer 0.10.4, cfg-if 1.0.5, cpufeatures 0.2.17, crc32fast 1.5.6, crypto-common 0.1.7, curve25519-dalek-derive 0.1.1, digest 0.10.7, getrandom 0.2.17, hashbrown 0.17.2, hex 0.4.3, itoa 1.0.19, jni-sys 0.3.0, libc 0.2.191, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, rustc_version 0.4.1, semver 1.0.28, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.157, serde_spanned 0.6.9, sha2 0.10.9, syn 2.0.119, thiserror 2.0.17, thiserror-impl 2.0.17, toml 0.8.23, toml_datetime 0.6.11, toml_edit 0.22.27, toml_write 0.1.2, typenum 1.20.1, version_check 0.9.5 |
+| MIT OR Apache-2.0 OR BSD-1-Clause | fiat-crypto 0.2.9 |
+| MIT OR Zlib OR Apache-2.0 | miniz_oxide 0.8.9 |
+| Unlicense OR MIT | memchr 2.8.4 |
+
 Local wireless play between devices runs on pokopia-native's co-op module (`engine/peanuts/coop`, its `windows/src/coop` at
 commit 035bd9c, MIT: "Copyright (c) 2026 the pokopia-native contributors" with the MIT permission notice in
 [`LICENSE`](../engine/peanuts/coop/LICENSE)), as [Recompia](https://github.com/Dittobyte/Recompia) carries it at 75dae2f2. Recompia's relay UDP
-extension in it (marked "relay UDP extension") comes from a GPL-3.0 repository, which the GPL-3.0-or-later APK already covers. What was left out and the
+extension in it (marked "relay UDP extension") comes from a GPL-3.0 repository, which the GPL-3.0 APK already covers. What was left out and the
 local changes are in the module's [README](../engine/peanuts/coop/README.md). Thanks to them.
 
 File-backed memory pools (the launcher's per-game **RAM saver (uses storage)**, `DM_MEM_FILEBACK`) come from [Anka Native](https://github.com/EddizEge/AnkaNative)
@@ -85,6 +109,52 @@ ZBIC implementation ([third_party/zstd-zbic](../third_party/zstd-zbic/README.md)
 [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere) and Yannik Marchand's [zbic](https://github.com/kinnay/zbic) for discovering and documenting the format.
 On a PC or Mac the packer may instead use the zbic package from PyPI (GPL-2.0), which the user installs (`packer/environment.yml` lists it); it is not in the APK.
 
+The translator `libdmsh_xlate.so` is compiled ahead of time with the [.NET](https://github.com/dotnet/runtime) 10 runtime (MIT: "Copyright (c) .NET Foundation and
+Contributors"). `lib/arm64-v8a/libSPIRV-Tools-shared.so`, the packer's SPIR-V validator, is Khronos' [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) with
+[SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers), both at the tag `vulkan-sdk-1.4.363.0` and unmodified (SPIRV-Tools Apache-2.0, SPIRV-Headers MIT; built by
+`packer/dmsh_xlate_android/build_spirv_tools.sh`). Thanks to them.
+
+The host (`libnxhost.so`), the launcher and the packer also carry these libraries from [third_party/](../third_party/README.md), where each folder holds its licence and says
+what changed, if anything:
+
+- [dav1d](https://code.videolan.org/videolan/dav1d) 1.5.4, the AV1 movie decoder: "Copyright (c) 2018-2025, VideoLAN and dav1d authors", BSD-2-Clause
+  ([third_party/dav1d/COPYING](../third_party/dav1d/COPYING); contributors in `THANKS.md`).
+- [libvpx](https://chromium.googlesource.com/webm/libvpx) 1.17.0, the VP8 and VP9 movie decoders: "Copyright (c) 2010, The WebM Project authors", BSD-3-Clause
+  ([third_party/libvpx/LICENSE](../third_party/libvpx/LICENSE)), with Google's patent grant in [PATENTS](../third_party/libvpx/PATENTS).
+- [stb_vorbis](https://github.com/nothings/stb) 1.22, the movies' Vorbis sound: "Copyright (c) 2017 Sean Barrett", MIT or public domain
+  ([third_party/stb_vorbis/LICENSE](../third_party/stb_vorbis/LICENSE)).
+- [Zstandard](https://github.com/facebook/zstd) 1.5.6's decompressor, which unpacks the shader library: "Copyright (c) Meta Platforms, Inc. and affiliates", BSD
+  ([third_party/zstd/LICENSE](../third_party/zstd/LICENSE)).
+- [libadrenotools](https://github.com/bylaws/libadrenotools) with liblinkernsbypass, which load a custom GPU driver: "Copyright (c) 2021, Billy Laws", BSD-2-Clause
+  ([third_party/libadrenotools/LICENSE](../third_party/libadrenotools/LICENSE) and `lib/linkernsbypass/LICENSE`).
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8, online play's TLS: "Copyright The Mbed TLS Contributors", Apache-2.0 or GPL-2.0-or-later
+  ([third_party/mbedtls/LICENSE](../third_party/mbedtls/LICENSE) holds both texts; the APK carries that file as `assets/licenses/mbedtls-Apache-2.0.txt`).
+- [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.363: "Copyright 2015-2026 The Khronos Group Inc.", Apache-2.0 or MIT
+  ([third_party/vulkan-headers/LICENSE.md](../third_party/vulkan-headers/LICENSE.md)).
+- In the companion runtime: [unordered_dense](https://github.com/martinus/unordered_dense) 4.8.1 ("Copyright (c) 2022 Martin Leitner-Ankerl", MIT, the notice at the
+  top of [third_party/ankerl/unordered_dense.h](../third_party/ankerl/unordered_dense.h)); [JSON for Modern C++](https://github.com/nlohmann/json) 3.12.0 ("2013 - 2025
+  Niels Lohmann", MIT, [third_party/nlohmann/json.hpp](../third_party/nlohmann/json.hpp)); [stb](https://github.com/nothings/stb)'s stb_image 2.28, stb_image_resize
+  0.97 and stb_image_write 1.16 ("Copyright (c) 2017 Sean Barrett", MIT or public domain, the text at the end of each file in [third_party/stb](../third_party/stb/);
+  stb_image also in the importer); and Skyline's BCn decoder, after SwiftShader's ("Copyright (c) 2022 Skyline Team and Contributors", "Copyright 2019 The SwiftShader
+  Authors", MPL-2.0: its source is [third_party/bc_decoder](../third_party/bc_decoder/) at the APK's commit).
+- In the companion runtime, the ASTC texture decoder in [third_party/astc](../third_party/astc/): `astc.h` ("Copyright 2018 yuzu Emulator Project",
+  GPL-2.0-or-later) and `astc.cpp` ("Copyright 2026 Eden Emulator Project", GPL-3.0-or-later, with a part under Apache-2.0: "2016 The University of North Carolina
+  at Chapel Hill", FasTC), and `boost/container/static_vector.hpp`, a small stand-in for the one Boost type `astc.cpp` uses.
+- The companion runtime itself, [`engine/peanuts/rt`](../engine/peanuts/rt/PORT.md), lifted from [Eden Duo](https://github.com/igawa6/eden-duo) and Eden:
+  GPL-3.0-or-later ("Copyright 2026 Eden DSMod fork", "Copyright 2025 Eden Emulator Project", "Copyright 2026 igawa6", by the SPDX lines of its files).
+  Both sit inside `libnxhost.so`, which is GPL-3.0-or-later as a whole (above).
+- [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) Regular, subset, the font games fall back to: "Copyright 2022 The Noto Project Authors", SIL Open Font
+  License 1.1 ([third_party/fonts/OFL.txt](../third_party/fonts/OFL.txt)); the APK carries the font with `OFL.txt` in `assets/fonts/`.
+- [MacNativeGames](https://github.com/ly05010419/MacNativeGames): the five-frame time sampling in `engine/host/fpslocker_rows.h` and the visibility-counter lowering in
+  the translator (`VertexCounterLowering`): "Copyright (c) 2026 MacNativeGames contributors", MIT ([third_party/macnativegames/LICENSE](../third_party/macnativegames/LICENSE));
+  the APK carries the notice in `assets/licenses/frame-step-clock-MIT.txt`.
+- The texture layout size algorithm in `engine/gfx/nvn/nvn_tex.c`, ported from [deko3d](https://github.com/devkitPro/deko3d)'s `source/dk_image.cpp`:
+  "Copyright (C) 2018-2020 fincs", zlib license.
+- `engine/gfx/nvn/include/nvn.h`: "Copyright (c) 2020 h1k421", MIT, the notice in the file. The occlusion queries in `engine/gfx/vk_android/vka_exec.c` follow
+  Swap2-Native's: "Copyright (c) 2026 Swap2-Native contributors", MIT, the notice in [NOTICE](../NOTICE).
+
+Thanks to them.
+
 The Upscaler choice **SGSR 1** (`DM_VK_NDSR=4`, and `DM_VK_PRESENT_SGSR=1` for the picture scaled to the screen) runs Qualcomm's [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonStudios/snapdragon-gsr),
 ported to a compute shader in [`engine/gfx/vk_android/sgsr/ndsr_sgsr.comp`](../engine/gfx/vk_android/sgsr/ndsr_sgsr.comp) and to the present's fragment shader in
 [`engine/gfx/vk_android/sgsr/sgsr_present.frag`](../engine/gfx/vk_android/sgsr/sgsr_present.frag), and built into the host as SPIR-V
@@ -115,6 +185,23 @@ Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved, u
 headers (MIT, [third_party/fidelityfx-fsr1](../third_party/fidelityfx-fsr1/LICENSE.txt)), as the present's FSR 1 does. Its FSR 3.1 mode (`vka_fsr3.c`) runs AMD FidelityFX
 Super Resolution 3.1's upscaler passes from the FidelityFX SDK 1.1.4, compiled to SPIR-V (`engine/gfx/vk_android/fsr3/*.h`): Copyright (c) Advanced Micro Devices, Inc., under the MIT
 license in [third_party/fidelityfx-fsr3](../third_party/fidelityfx-fsr3/LICENSE.txt).
+
+Frame generation without `Lossless.dll` runs [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) by hy300leosquizz and the ZeroFG contributors, dual-licensed
+Apache-2.0 or GPL-2.0-or-later and used here under Apache-2.0. It is shipped unmodified in [third_party/zerofg](../third_party/zerofg/PEANUTS.md) with both license
+texts ([LICENSE](../third_party/zerofg/LICENSE), [LICENSE-GPL-2.0](../third_party/zerofg/LICENSE-GPL-2.0)), and the APK carries the Apache-2.0 text in
+`assets/licenses/zerofg-Apache-2.0.txt`; ZeroFG has no NOTICE file. Its notice, as its
+`ATTRIBUTION.md` asks:
+
+```text
+ZeroFG: frame generation for mobile GPUs
+https://github.com/ZeroFGLabs/ZeroFG
+Copyright 2026 hy300leosquizz and the ZeroFG contributors
+Version: 1.3.0 (commit 1e4b887)
+Used under: Apache-2.0
+Local changes: none
+```
+
+Thanks to them.
 
 `Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). It is never in this repository or in an APK: the user supplies their own copy, which the
 launcher finds on the phone or lets the user pick, and copies into the app's private files.

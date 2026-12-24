@@ -9,6 +9,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -91,7 +92,7 @@ final class Folders {
      *  a save folder of its own: the card says it before Play, as for a picked save folder that is gone */
     static String savesFolderProblem(Context a, Game g) {
         if (g == null || Prefs.folder(a, "save_" + g.titleId) != null) return null;
-        return AppStorage.saveFolderProblem(a, g.titleId);
+        return AppStorage.saveFolderProblem(a, saveId(g));
     }
 
     /** the saves folder out of reach (savesFolderProblem): try again once it is back; for a game whose own folder in it is gone, the app's own copy
@@ -102,14 +103,14 @@ final class Folders {
             Ui.explain(a, "Saves folder out of reach", why, root).setPositiveButton("Try again", (x, w) -> a.refresh()).setNegativeButton("Cancel", null).show();
             return;
         }
-        File app = AppStorage.appSave(a, g.titleId);
+        File app = AppStorage.appSave(a, saveId(g));
         boolean has = SavesFolder.holds(app);
         String more = has ? "Or play the app's own copy, saved " + DefaultSaves.when(SaveCompare.newest(app)) + ", from before the saves folder was set or last "
                 + "turned off: it is copied into the saves folder, and the game plays it from there. The copy in the app stays as it is."
                 : "Or start a new save there: the game starts with no save.";
         Ui.explain(a, "Game's save folder gone", why + "\n\n" + more, root)
                 .setPositiveButton("Try again", (x, w) -> a.refresh())
-                .setNeutralButton(has ? "Use the app's copy" : "Start a new save", (x, w) -> DefaultSaves.refill(a, g.titleId, a::refresh))
+                .setNeutralButton(has ? "Use the app's copy" : "Start a new save", (x, w) -> DefaultSaves.refill(a, saveId(g), a::refresh))
                 .setNegativeButton("Cancel", null).show();
     }
 
@@ -155,23 +156,59 @@ final class Folders {
      * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
      * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
      */
-    static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir); }
+    static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir, g.packDir); }
 
-    static File save(Context a, String titleId, String gameDir) {   // the control interface's status file names it too (GamePagePort.saveFolder)
-        String s = Prefs.folder(a, "save_" + titleId);
+    static File save(Context a, String titleId, String gameDir) { return save(a, titleId, gameDir, null); }   // the control interface's status file names it too (GamePagePort.saveFolder)
+
+    private static File save(Context a, String titleId, String gameDir, String packDir) {
+        String id = saveId(titleId, packDir), s = SavePick.picked(k -> Prefs.folder(a, k), titleId, id);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, titleId), old = Prefs.oldSaveDefault(new File(gameDir), titleId);
-        return Prefs.migratedFrom(a, titleId) == null && SaveMigrate.needed(old, app) ? old : app;
+        File app = AppStorage.save(a, id), old = Prefs.oldSaveDefault(new File(gameDir), id);
+        return Prefs.migratedFrom(a, id) == null && SaveMigrate.needed(old, app) ? old : app;
+    }
+
+    /**
+     * The title ID whose save the card's game plays, as GameActivity takes it: its own, or the application's for a program of a collection (Kingdom Hearts HD
+     * 1.5+2.5 ReMIX's games). Without a pack to read (not built yet) a collection is told by its application having no profile, as Pack.nupMembers does
+     */
+    static String saveId(Game g) { return saveId(g.titleId, g.packDir); }
+
+    private static String saveId(String titleId, String packDir) {
+        if (Profile.program(titleId) == 0) return titleId;
+        if (packDir != null) try { return SavePick.saveId(titleId, Pack.read(new File(packDir)).application); } catch (IOException e) { /* no pack: below */ }
+        String app = SavePick.collection(titleId);
+        return app != null && Profile.of(app) == null ? app : titleId;
+    }
+
+    /** What a question that changes the save adds for a game of a collection: its other games play the same save. "" for every other game, and for a save folder picked for this one */
+    static String sharedNote(Context a, Game g) {
+        String app = saveId(g);
+        if (Prefs.folder(a, "save_" + g.titleId) != null || !app.equals(SavePick.collection(g.titleId))) return "";
+        List<String> others = new ArrayList<>();
+        for (Profile p : Profile.all()) if (!p.titleId.equals(g.titleId) && app.equals(SavePick.collection(p.titleId))) others.add(p.name);
+        return SavePick.sharedNote(others);
+    }
+
+    /** Why this game's save folder overlaps its game or pack files, null when it does not: shown as a warning on the launcher, never blocks Play */
+    static String saveOverlap(Context a, Game g) {
+        if (g == null) return null;
+        File save = save(a, g);
+        if (save == null) return null;
+        File gameFile = g.gameDir != null && !g.gameDir.isEmpty() ? new File(g.gameDir) : null;
+        File packFile = g.packDir != null && !g.packDir.isEmpty() ? new File(g.packDir) : null;
+        String why = SavesFolder.gameOverlap(save, gameFile);
+        if (why == null) why = SavesFolder.gameOverlap(save, packFile);
+        return why;
     }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
-        File app = AppStorage.save(a, g.titleId);
+        File app = AppStorage.save(a, saveId(g));
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
-        if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // Settings › Library › Saves folder (DefaultSaves)
+        if (!SaveStore.same(app, AppStorage.appSave(a, saveId(g))))   // Settings › Library › Saves folder (DefaultSaves)
             return " (default: in the saves folder set in Settings › Library)";
-        String from = Prefs.migratedFrom(a, g.titleId);
+        String from = Prefs.migratedFrom(a, saveId(g));
         if (dev.peanuts.PeanutsPrefs.saveDir(a) != null)
             return " (default: in the app's storage. A saves folder is set in Settings › Library, but this game's save stays here until it is copied there: "
                     + "Settings › Library › Saves folder › Pick another, and pick the same folder, copies it.)";
@@ -214,7 +251,8 @@ final class Folders {
                     dialog(a, g);
                 });
         boolean savePicked = Prefs.folder(a, saveKey) != null;
-        row(a, box, "Save folder", save.getPath() + (savePicked ? " (picked)" : saveState(a, g, save)),
+        String overlap = saveOverlap(a, g);
+        row(a, box, "Save folder", save.getPath() + (savePicked ? " (picked)" : saveState(a, g, save)) + (overlap != null ? "\n" + overlap : ""),
                 "Pick…", v -> { d[0].dismiss(); a.pickFolder(PICK_SAVE, "Pick the folder for " + g.name + "'s save"); },
                 savePicked ? "Default" : null, v -> { d[0].dismiss(); Prefs.folder(a, saveKey, null); dialog(a, g); });
         box.note("These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking.");
@@ -286,10 +324,23 @@ final class Folders {
     private static void savePicked(MainActivity a, File dir) {
         Game g = current;
         if (g == null) return;
+        File gameFile = g.gameDir != null && !g.gameDir.isEmpty() ? new File(g.gameDir) : null;
+        File packFile = g.packDir != null && !g.packDir.isEmpty() ? new File(g.packDir) : null;
+        String why = SavesFolder.gameOverlap(dir, gameFile);
+        if (why == null) why = SavesFolder.gameOverlap(dir, packFile);
+        if (why == null && SavesFolder.holdsGameFiles(dir))
+            why = "This folder holds game files. Pick a separate folder for " + g.name + "'s save so game files are not copied when the save is mounted.";
+        if (why != null) {
+            Ui.explain(a, "Not a save folder", why, dir.getPath()).setPositiveButton("OK", (x, w) -> dialog(a, g)).show();
+            return;
+        }
         String key = "save_" + g.titleId;
         File old = save(a, g);
         if (old != null && old.getAbsolutePath().equals(dir.getAbsolutePath())) { dialog(a, g); return; }
-        if (isEmpty(dir) && old != null && !isEmpty(old)) {
+        boolean oldSafe = old != null && !SavesFolder.holdsGameFiles(old)
+                && SavesFolder.gameOverlap(old, gameFile) == null
+                && SavesFolder.gameOverlap(old, packFile) == null;
+        if (isEmpty(dir) && oldSafe && !isEmpty(old)) {
             new dev.peanuts.ui.Sheet(a).setTitle("Copy the save?")
                     .setMessage("The folder you picked is empty. Your current save is in " + old + ".\n\nCopy it into " + dir + "? The current folder stays as it is: nothing is deleted.")
                     .setPositiveButton("Copy and use", (x, w) -> new Thread(() -> {

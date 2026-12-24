@@ -35,4 +35,14 @@ static inline size_t vkpg_absorb(const vkpg_inflight *f, uint64_t *list, size_t 
 }
 // 1 = stop the step: MemAvailable (MiB; 0 = not known) is under the floor (0 = no check)
 static inline int vkpg_low_mem(uint64_t avail_mb, uint64_t floor_mb) { return floor_mb && avail_mb && avail_mb < floor_mb; }
+
+// The ordinary list leaves one worker below the parallel threshold. That worker, like the single compute
+// warmer, needs half the threshold. On a driver that only warms learned keys the full floor still applies.
+enum vkpg_warm_action { VKPG_WARM_RUN, VKPG_WARM_WAIT, VKPG_WARM_STOP };
+static inline enum vkpg_warm_action vkpg_warm_memory(uint64_t avail_mb, uint32_t mem_mb, int first, int learned_only) {
+    if (!vkpg_low_mem(avail_mb, mem_mb)) return VKPG_WARM_RUN;
+    if (learned_only || avail_mb < mem_mb / 2) return VKPG_WARM_STOP;
+    return first ? VKPG_WARM_RUN : VKPG_WARM_WAIT;
+}
+
 #endif

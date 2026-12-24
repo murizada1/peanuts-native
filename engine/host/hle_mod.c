@@ -69,10 +69,11 @@ static int host_vertex_hook(dm_mod_vertex_hook_t fn) {   // one library's: a sec
     vka_vertex_hook = fn;
     return 0;
 }
+int nxhost_env_str(const char *key, char *out, size_t n) __attribute__((weak));   // the live control's switches (vka_ctl.c); NULL on a host without it
 static const dm_mod_host_t g_host = {
     .abi = DM_MOD_ABI, .size = sizeof(dm_mod_host_t), .log = host_log, .module_base = dm_module_base, .guest_x18 = dm_guest_x18, .pad_raw = dm_pad_raw,
     .aoc_usable = dm_aoc_usable, .gate = host_gate, .hooks = host_hooks,
-    .main_build = dm_main_build_id, .frame = vka_frame, .vertex_hook = host_vertex_hook, .vp_adjust = vka_vp_adjust_get,
+    .main_build = dm_main_build_id, .frame = vka_frame, .vertex_hook = host_vertex_hook, .vp_adjust = vka_vp_adjust_get, .env_str = nxhost_env_str,
 };
 
 // The gates the loaded modules name that nothing serves: 1 for each in need[]

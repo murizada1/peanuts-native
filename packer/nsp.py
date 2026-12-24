@@ -31,6 +31,11 @@ def need(ok, msg):
     if not ok: raise Error(msg)
 
 
+def utf8(b, msg):   # a name's text; bytes that are not UTF-8 are a bad file (Error), not a crash
+    try: return b.decode('utf-8')
+    except UnicodeDecodeError: raise Error(f'{msg}: a name that is not UTF-8 {bytes(b)!r}') from None
+
+
 class Package:
     """One content meta of an NSP: kind (cnmt.APPLICATION or cnmt.ADDON), id, version, and its files as {path: (offset in the NSP, size)}. Paths: exefs/..., romfs/...,
     control/... for a game, romfs/... for an add-on; cnmt is the record's bytes"""
@@ -91,7 +96,7 @@ class Nsp:
             need(name_off < strsize and off + n <= size - (0x10 + 0x18 * count + strsize), f'{self.path.name}: {what}: entry {i} is outside the PFS0')
             end = strings.index(b'\0', name_off) if b'\0' in strings[name_off:] else strsize
             name = strings[name_off:end].decode('utf-8', 'replace')
-            need(name and '/' not in name and name not in out, f'{self.path.name}: {what}: a bad or repeated file name {name!r}')
+            need(name and '/' not in name and name not in ('.', '..') and name not in out, f'{self.path.name}: {what}: a bad or repeated file name {name!r}')
             out[name] = (data + off, n)
         return out
 
@@ -141,7 +146,7 @@ class Nsp:
                 seen_d.add(d)
                 _, sib, child, first, _, n = struct.unpack_from('<6I', dirs, d)
                 need(n <= ds - d - 0x18, f'{name}: RomFS directory name out of bounds')
-                label = dirs[d + 0x18:d + 0x18 + n].decode('utf-8')
+                label = utf8(dirs[d + 0x18:d + 0x18 + n], f'{name}: RomFS directory')
                 if d and (not label or '/' in label or label in ('.', '..')): raise Error(f'{name}: unsafe RomFS name {label!r}')
                 here = f'{prefix}/{label}' if prefix and label else (prefix or label)
                 f = first
@@ -150,7 +155,7 @@ class Nsp:
                     seen_f.add(f)
                     _, nxt, fo, fsize, _, fn = struct.unpack_from('<IIQQII', files, f)
                     need(fn <= fs - f - 0x20 and fo + fsize <= size - data, f'{name}: RomFS file out of bounds')
-                    label = files[f + 0x20:f + 0x20 + fn].decode('utf-8')
+                    label = utf8(files[f + 0x20:f + 0x20 + fn], f'{name}: RomFS file')
                     need(label and '/' not in label and label not in ('.', '..') and '\0' not in label, f'{name}: unsafe RomFS name {label!r}')
                     path = f'{here}/{label}' if here else label
                     need(path not in out, f'{name}: {path} twice')

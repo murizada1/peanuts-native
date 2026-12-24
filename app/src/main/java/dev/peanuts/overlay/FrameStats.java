@@ -86,6 +86,13 @@ public final class FrameStats {
         return tempC > 45f ? 2 : tempC > 42f ? 1 : 0;
     }
 
+    public static String batteryText(boolean selected, float tempC, int percent) {
+        if (!selected && batteryLevel(tempC) == 0) return "";
+        String temp = Float.isNaN(tempC) ? "" : String.format(java.util.Locale.ROOT, "%.0f°", tempC);
+        if (!selected || percent < 0) return temp;
+        return (temp.isEmpty() ? "" : temp + " ") + percent + "%";
+    }
+
     /** RAM's status: 2 when the system reports low memory, 1 (yellow) when more than 85 % of the total is in use, else 0 */
     public static int ramLevel(long used, long total, boolean low) {
         if (low) return 2;
@@ -108,6 +115,12 @@ public final class FrameStats {
     public static int bucketOf(char c) { return Math.max(0, c - 'A') % BUCKETS; }
 
     public static int levelOf(char c) { return Math.min(2, Math.max(0, c - 'A') / BUCKETS); }
+
+    /** The frame rate with frame generation on: "30→60", after the generator running when the host names it ("ZeroFG 30→60"; Hud.generator) */
+    public static String fgRate(String generator, float game, float shown) {
+        String r = String.format(java.util.Locale.ROOT, "%.0f→%.0f", game, shown);
+        return generator == null || generator.isEmpty() ? r : generator + " " + r;
+    }
 
     /** Power draw text (" 5.4W") when unplugged and watts is valid, else "" */
     public static String powerText(float watts, boolean charging) {

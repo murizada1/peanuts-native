@@ -12,6 +12,14 @@
 #include <time.h>
 
 #define DBFZ_MAIN_BUILD "39adb54619956c8e93d3a37777f32ece"
+// A switch marked live below: the host's live control table first (the table's env_str, nxhost_env_str in vka_ctl.c: an "env KEY=VALUE" line in DM_CTL never reaches
+// the process environment), the environment on a host without it. NULL when unset or empty; the text is in b. Through the table, not a symbol: the host opens this
+// library RTLD_LOCAL and it links nothing of libnxhost, so a weak reference here would stay NULL
+static const char *live_env(const char *key, char *b, size_t n) {
+    if (dbfz_host->size >= offsetof(dm_mod_host_t, env_str) + sizeof dbfz_host->env_str && dbfz_host->env_str) return dbfz_host->env_str(key, b, n) ? b : NULL;
+    const char *e = getenv(key); if (!e || !*e) return NULL;
+    snprintf(b, n, "%s", e); return b;
+}
 static _Atomic int g_win_w, g_win_h;   // the game window's size as r.SetRes set it last (the UI hook moves only what is drawn into the window itself)
 
 static double parse_shape(const char *e) {
@@ -38,7 +46,7 @@ static double shape(void) {
 // DM_DBFZ_CAM_LOG=<n> (live, DM_CTL env): logs the next n views (FMinimalViewInfo: location +0, rotation +0xc, FOV +0x18, aspect ratio +0x28) with the frame number
 static void cam_log(const uint8_t *vi, int axis) {
     static unsigned n; static char last[16]; static int left;
-    if (!(n++ & 63)) { const char *e = getenv("DM_DBFZ_CAM_LOG"); if (!e) e = ""; if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); left = atoi(e); } }
+    if (!(n++ & 63)) { char b[32]; const char *e = live_env("DM_DBFZ_CAM_LOG", b, sizeof b); if (!e) e = ""; if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); left = atoi(e); } }
     if (left <= 0) return;
     left--; const float *v = (const float *)vi;
     LOG("dbfz cam f%llu loc %.1f %.1f %.1f rot %.2f %.2f %.2f fov %.3f aspect %.4f axis %d", (unsigned long long)vka_frame(), v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[10], axis);
@@ -62,9 +70,9 @@ static void view_constrain(uint64_t *r) {
     // (a fixed dolly, for measuring), _SHIFT. The view info is a copy made for each projection, so its
     // fields are set afresh every time (the cam log shows the game's own values, never these)
     static unsigned cn; static float zoom = 1.15f, d1 = 680.0f, d2 = 3650.0f, back = -1.0f, shift = -1.0f;
-    if (!(cn++ & 63)) { const char *e = getenv("DM_DBFZ_COVER"); zoom = e && *e ? strtof(e, NULL) : 1.15f;
-                        e = getenv("DM_DBFZ_CS_D1"); d1 = e && *e ? strtof(e, NULL) : 680.0f; e = getenv("DM_DBFZ_CS_D2"); d2 = e && *e ? strtof(e, NULL) : 3650.0f;
-                        e = getenv("DM_DBFZ_CS_BACK"); back = e && *e ? strtof(e, NULL) : -1.0f; e = getenv("DM_DBFZ_CS_SHIFT"); shift = e && *e ? strtof(e, NULL) : -1.0f; }
+    if (!(cn++ & 63)) { char b[32]; const char *e = live_env("DM_DBFZ_COVER", b, sizeof b); zoom = e ? strtof(e, NULL) : 1.15f;
+                        e = live_env("DM_DBFZ_CS_D1", b, sizeof b); d1 = e ? strtof(e, NULL) : 680.0f; e = live_env("DM_DBFZ_CS_D2", b, sizeof b); d2 = e ? strtof(e, NULL) : 3650.0f;
+                        e = live_env("DM_DBFZ_CS_BACK", b, sizeof b); back = e ? strtof(e, NULL) : -1.0f; e = live_env("DM_DBFZ_CS_SHIFT", b, sizeof b); shift = e ? strtof(e, NULL) : -1.0f; }
     float *v = (float *)vi, *off = (float *)(vi + 0x550);
     int w = g_win_w, h = g_win_h; double win = w > 0 && h > 0 ? (double)w / h : shape(), fw = win / (16.0 / 9.0);   // fw > 1: wider than 16:9
     int pose = v[0] == 0.0f && v[1] == 800.0f && v[2] == 0.0f && v[3] == 0.0f && v[4] == -90.0f && v[5] == 0.0f;
@@ -127,10 +135,10 @@ static int g_ui_on = 1, g_ui_logleft;
 static void ui_live(void) {
     static unsigned n; static char last[16];
     if (n++ & 255) return;
-    const char *e = getenv("DM_DBFZ_UI"); g_ui_on = !(e && *e == '0');
-    e = getenv("DM_DBFZ_UI_LOG"); if (!e) e = "";
+    char b[32]; const char *e = live_env("DM_DBFZ_UI", b, sizeof b); g_ui_on = !(e && *e == '0');
+    e = live_env("DM_DBFZ_UI_LOG", b, sizeof b); if (!e) e = "";
     if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); if (atoi(e) > 0) g_ui_logleft = atoi(e); }
-    e = getenv("DM_DBFZ_VSCAM"); g_vscam = !(e && *e == '0');
+    e = live_env("DM_DBFZ_VSCAM", b, sizeof b); g_vscam = !(e && *e == '0');
 }
 enum { UI_SEEN = 1 << 16 };
 static _Atomic uint64_t g_ui_seen[UI_SEEN];   // address >> 2 << 32 | the y bits written there

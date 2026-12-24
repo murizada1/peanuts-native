@@ -10,7 +10,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from packer.tests.test_split_gzip import REPO, fz, ss
+from test_split_gzip import REPO, fz, ss
 
 sys.path.insert(0, str(REPO / 'packer'))
 import d3cpk  # noqa: E402

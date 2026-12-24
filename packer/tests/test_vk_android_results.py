@@ -15,7 +15,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'packer'
-NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', 'run_batch', '_tmp_owner_gone')
+NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', 'run_batch', '_tmp_owner_gone', 'fin', 'Stop', 'pairs_tag')
 
 
 def vk_functions(res):
@@ -23,8 +23,9 @@ def vk_functions(res):
     # retain the statement list type accepted by ast.Module.
     keep: list[ast.stmt] = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in NAMES
             or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RESULT_MAGIC' for t in n.targets)]
-    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
-          'STAGE_OF': {}, 'VK': {'CODEC_ZSTD': 1}, 'zstd': None}
+    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'ZSTD_LEVEL': 19, 'VAL_ID': 'val0',
+          'STAGE_OF': {}, 'VK': {'CODEC_ZSTD': 1}, 'zstd': None,
+          'hashlib': __import__('hashlib'), 'PAIRS': {}, 'MESH_PRIM': {}, 'PAIR_TAG': {}}
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
 
@@ -72,6 +73,53 @@ class Results(unittest.TestCase):
         p = self.write('00000000000000ee')
         self.ns['TOOLS'] = 'vk1'
         self.assertEqual(self.ns['result_file'](str(p)), (None, False))
+
+    def test_any_module_error_is_the_shaders(self):   # fin(): an error of one shader's module (a TypeError the post-passes did not expect) fails that shader, not the build
+        (self.res / '00000000000000ab.spv').write_bytes(b'')
+        def finish(key, bd, job, c1): raise TypeError("'NoneType' object is not subscriptable")
+        self.ns['finish'] = finish
+        self.assertEqual(self.ns['fin']('00000000000000ab', str(self.res), {}, b'', {}),
+                         ('00000000000000ab', 'reflection failed', "TypeError: 'NoneType' object is not subscriptable", None))
+        def finish(key, bd, job, c1): raise KeyError(7)
+        self.ns['finish'] = finish   # the errors fin() caught before give the same text
+        self.assertEqual(self.ns['fin']('00000000000000ab', str(self.res), {}, b'', {})[1:3], ('reflection failed', 'KeyError: 7'))
+        for err in (MemoryError(), OSError(28, 'No space left on device'), self.ns['Stop']()):   # the machine's (a full disk) or a stop (QueueGate), not the shader's
+            def finish(key, bd, job, c1, err=err): raise err
+            self.ns['finish'] = finish
+            with self.assertRaises(type(err)): self.ns['fin']('00000000000000ab', str(self.res), {}, b'', {})
+        self.assertEqual(sorted(n for n in os.listdir(self.res) if n.endswith('.r')), [])   # no result written: a rerun translates the shader again
+
+    def test_module_without_entry_point(self):   # vk_android_spv.py Module.interface: a ValueError, which fin() takes as the shader's
+        sys.path.insert(0, str(TOOLS))
+        try: import vk_android_spv as spv
+        finally: sys.path.remove(str(TOOLS))
+        m = spv.Module(struct.pack('<7I', spv.MAGIC, 0x10300, 0, 8, 0, 2 << 16 | 17, 1))   # OpCapability Shader, no OpEntryPoint
+        with self.assertRaisesRegex(ValueError, 'OpEntryPoint'): m.interface()
+
+    def test_other_zstd_level_is_stale(self):   # DMSH_VK_ZSTD_LEVEL: a result stores its modules as the library does, so another level builds it again
+        p = self.write('00000000000000ef')
+        self.ns['ZSTD_LEVEL'] = 3
+        self.assertEqual(self.ns['result_file'](str(p)), (None, False))
+
+    def test_split_pairs_changed(self):   # a split again with other pso_pairs.tsv rows (load_pairs' fallback, not in the profile inputs): the shaders whose pairs changed
+        ns, vs, vs2, ps1, ps2, ps3 = self.ns, 'a' * 16, 'b' * 16, '1' * 16, '2' * 16, '3' * 16
+        ns['STAGE_OF'].update({vs: 'vs', vs2: 'vs', ps1: 'ps', ps2: 'ps', ps3: 'ps'})
+        def stamp(pairs, mesh=None):
+            ns['PAIRS'].clear(); ns['PAIRS'].update(pairs); ns['MESH_PRIM'].clear(); ns['MESH_PRIM'].update(mesh or {})
+            ns['PAIR_TAG'].clear(); ns['PAIR_TAG'].update({k: ns['pairs_tag'](k) for k in ns['STAGE_OF']})
+        stamp({vs: {ps1}, vs2: {ps3}}, {ps2: {1}})
+        for k in (vs, vs2, ps1, ps2, ps3):
+            ns['write_result'](k, 'ok', '', ({'stage': ns['STAGE_OF'][k]}, [(0, 4, b'\x03\x02\x23\x07', 0, None)]), None)
+        whole = lambda: {k for k in ns['STAGE_OF'] if ns['result_file'](str(self.res / f'{k}.r'))[0]}
+        self.assertEqual(whole(), {vs, vs2, ps1, ps2, ps3})
+        stamp({vs: {ps1}, vs2: {ps3}, 'c' * 16: {ps1}}, {ps2: {1}})   # a pair of a vertex shader this build does not make: nothing changes
+        self.assertEqual(whole(), {vs, vs2, ps1, ps2, ps3})
+        stamp({vs: {ps1, ps2}, vs2: {ps3}}, {ps2: {1}})   # vs pads for ps2 too now
+        self.assertEqual(whole(), {vs2, ps1, ps2, ps3})
+        stamp({vs: {ps1}, vs2: {ps3}}, {})   # ps2 also drawn with a vertex shader: its inputs stay per vertex
+        self.assertEqual(whole(), {vs, vs2, ps1, ps3})
+        del ns['STAGE_OF'][ps3]; stamp({vs: {ps1}, vs2: {ps3}}, {ps2: {1}})   # vs2's pixel shader not in this build (its padding has no inputs of it)
+        self.assertEqual(whole(), {vs, ps1, ps2})
 
     def test_failure_without_modules(self):
         self.ns['STAGE_OF']['00000000000000ff'] = 'vs'

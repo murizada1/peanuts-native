@@ -34,7 +34,7 @@ public final class GameHelp {
         m.put("Hold 60 fps", "Keeps the game at 60 when a frame is late, instead of dropping to 30.");
         m.put("Full game speed", "Keeps the game at its normal speed when the frame rate drops. Off, it slows down with the frame rate, as on the console.");
         m.put("Dynamic resolution", "Lets the game draw smaller while a scene is heavy, so its frame rate holds.");
-        m.put("Frame generation", "Draws frames between the game's own, for smoother motion with a little more input delay. Needs your Lossless.dll. Default follows Settings.");
+        m.put("Frame generation", "Draws frames between the game's own, for smoother motion with a little more input delay. ZeroFG is built in. LSFG uses your own Lossless.dll. Default follows Settings.");
         // Game options
         m.put("Switch 2 Edition", "Which game Play starts: the Switch game or its Switch 2 Edition. Both use one save.");
         m.put("Full vegetation", "All grass and foliage, or less of it for less work on the GPU.");
@@ -45,12 +45,12 @@ public final class GameHelp {
         m.put("Rumble", "Lets this game rumble the controller, or the phone when no controller is connected.");
         m.put("Button mapping", "Which button of your controller presses which Switch button, for this game. Default follows Settings.");
         m.put("On-screen controller", "The touch buttons for this game: its own Show, Size, sticks and layout. What is not set here follows Settings.");
+        m.put("Controller layout", "Which touch layout this game uses: the one for all games, your own for it, or one its build kit brought. A kit's layout is never changed; editing it makes it yours.");
         m.put("Motion sensitivity", "How far the phone's gyro turns the aim. From the next start.");
         m.put("amiibo", "Lets this game find your amiibo on Peanuts' own stand. Off, it finds none, as before. Default follows Settings › Users › amiibo. From the next start.");
         // Companion
-        m.put("Dual-screen companion", "The second screen's page made for this game: install it, update it or remove it.");
-        m.put("Install from file", "Installs a companion for this game from a .dsmod.zip on this device.");
-        m.put("Second screen", "Whether the companion shows on the second screen while the game runs.");
+        m.put("Companion", "The page made for this game that shows while it runs: install it, update it or go back to an earlier one.");
+        m.put("Show the companion", "Whether the companion shows on the second screen, a TV or beside the game while it runs.");
         // Saves
         m.put("Back up saves", "Copies the save into a backup you can bring back. The game and its save stay as they are.");
         m.put("Restore saves", "Brings back a backup. The save you have now is backed up first.");
@@ -66,9 +66,11 @@ public final class GameHelp {
         m.put("Add to home screen", "A shortcut on the phone's home screen that starts this game.");
         // Help
         m.put("Played", "The time you played this game in this app, counted only while it runs.");
+        m.put("Try again", "Your report about this game is marked fixed in the version you have: play it, then say Fixed or Still broken.");
         m.put("Share log…", "Sends the newest log of a run or a build of this game, for a bug report.");
         m.put("Share log", "Sends the newest log of a run of this game, for a bug report.");
         m.put("Share build log", "Sends the logs of this game's build in one .zip, for a bug report.");
+        m.put("Report how it runs…", "Writes a test report with your phone, GPU, driver and versions, for others with the same GPU. You send it yourself.");
         // Advanced
         m.put("GPU timing", "What the game's GPU timestamps measure. Per segment lets its dynamic resolution see the real GPU time.");
         m.put("Instanced draws", "Draws repeated meshes as one: less work for the GPU. For testing.");
@@ -85,7 +87,7 @@ public final class GameHelp {
     /** Rows that do something (a backup, a build, a share), whose value line says what they do rather than how they are set: the second screen shows no "Now" for them */
     private static final java.util.Set<String> ACTIONS = new java.util.HashSet<>(java.util.Arrays.asList(
             "Back up saves", "Restore saves", "Import save", "Copy to another user", "Delete save data", "Prepare again", "Preparing",
-            "Export pack…", "Import pack…", "Install from file", "Folders", "Add to home screen", "Share log…", "Share log", "Share build log"));
+            "Export pack…", "Import pack…", "Install from file", "Folders", "Add to home screen", "Try again", "Share log…", "Share log", "Share build log", "Report how it runs…"));
 
     /** Whether the row does something rather than hold a setting */
     public static boolean action(String title) { return title != null && ACTIONS.contains(title.trim()); }

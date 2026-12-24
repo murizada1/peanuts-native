@@ -602,12 +602,19 @@ class Toc:
         dirs = [r.take('<4I') for _ in range(r.count())]; files = [r.take('<3I') for _ in range(r.count())]
         strs = [r.fstr() for _ in range(r.count())]
         out, none = {}, 0xffffffff; todo = [(0, '')] if dirs else []
+        seen_d, seen_f = set(), set()   # each directory and file is reached once: a list that links back would never end
+        def at(table, i, seen, what):
+            if i >= len(table): raise ValueError(f'{self.path}: the directory index names {what} {i} of {len(table)}')
+            if seen is not None:
+                if i in seen: raise ValueError(f'{self.path}: the directory index reaches {what} {i} twice')
+                seen.add(i)
+            return table[i]
         while todo:
-            d, at = todo.pop(); name, child, sib, f = dirs[d]
-            here = at + strs[name] + '/' if name != none else at
-            if sib != none: todo.append((sib, at))
+            d, base = todo.pop(); name, child, sib, f = at(dirs, d, seen_d, 'directory')
+            here = base + at(strs, name, None, 'string') + '/' if name != none else base
+            if sib != none: todo.append((sib, base))
             if child != none: todo.append((child, here))
-            while f != none: nm, f, chunk = files[f]; out[chunk] = here + strs[nm]
+            while f != none: nm, f, chunk = at(files, f, seen_f, 'file'); out[chunk] = here + at(strs, nm, None, 'string')
         # PEANUTS(upstream-candidate): posixpath: a container path uses '/' on every host (os.path on Windows gives '\' and keeps the leading ../)
         return {c: re.sub(r'^(\.\./)+', '', posixpath.normpath(mount + v)) for c, v in out.items()}
     def ucas(self, part):

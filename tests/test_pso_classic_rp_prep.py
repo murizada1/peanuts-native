@@ -17,6 +17,7 @@ HARNESS = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vka_psogate.h"
 #include "vka_pwquiesce.h"
 
 #define VKA_NSTAGE 8
@@ -38,6 +39,11 @@ static int g_vlog_count = 0;
 static char g_last_vlog[512];
 
 static int vka_classic_rp(void) { return g_classic_rp; }
+static int plat_maps_count(int *max) {
+    assert(!g_classic_rp);  /* Classic render passes skip prep before polling the maps. */
+    *max = 0;
+    return -1;
+}
 static int gpl_on(void) { return g_gpl; }
 static int vka_init(void) { return g_vka_init_ok; }
 static int vka_env_val = 1;
@@ -75,7 +81,7 @@ static char g_pcl_path[64] = "parts.cache";
 static _Atomic uint64_t g_pp_next = 0, g_pp_made = 0, g_pp_quick = 0, g_pp_none = 0, g_pp_ns = 0;
 static _Atomic uint32_t g_pp_cur[PP_MAXT];
 static _Atomic uint32_t g_pp_left = UINT32_MAX, g_pg_skipped = 0;
-static _Atomic int g_pp_skip = 0;
+static _Atomic int g_pp_skip = 0, g_pg_lowmem = 0;
 static vka_pwq g_pw_quiesce = VKA_PWQ_INIT;
 static _Atomic int g_pw_processed = 0, g_pw_start_total = 0;
 static uint32_t g_pp_total = 999, g_pp_base_pairs = 0, g_pp_base_learn = 0;

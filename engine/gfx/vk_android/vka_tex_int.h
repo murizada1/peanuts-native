@@ -42,6 +42,7 @@ typedef struct view_ent { struct view_ent *next; VkImageView v; VkFormat f; VkIm
 #define VIEWS(im) (*(view_ent **)&(im)->views)
 enum { VL_PER_IMAGE = VKFL_MAX };   // learned formats one image takes at most (vka_img.fl.x)   // under g_vlmu
 uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse); void nvn_pool_use(int on);   // nvn_pool.c: the replay reads a texture's pool only through it (the game may have finalized it)
+int nvn_pool_registration_live(const tex_t *t, uint64_t gen);
 uint64_t nvn_pool_fin(void);
 uint64_t nvn_sparse_gen(void); uint64_t nvn_sparse_copy(const void *pool, void *dst, uint64_t a, uint64_t n);   // nvn_vpool.c: sparse virtual pools
 int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp); void nvn_sparse_protect(const void *pool, uint64_t a, uint64_t n);

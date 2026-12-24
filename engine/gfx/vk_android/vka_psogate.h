@@ -21,6 +21,11 @@ enum { VKPG_HEAVY_MS = 1000,         // a build this long makes its shader a lon
        VKPG_MAPS_BUDGET_PCT = 75,   // the memory maps' budget (vka_mapbudget.h VKMB_BUDGET_PCT, where compaction starts) ...
        VKPG_MAPS_PER = 10000 };     // ... and the maps one more compile may take below it (three long Turnip compiles took ~14,000 each outside the guest block)
 
+// A draw needs at least one compile slot even past the budget. The preparing step can stop and resume on the next launch.
+static inline int vkpg_prep_maps_full(long maps, long maps_max) {
+    return maps_max > 0 && maps >= 0 && maps >= maps_max * VKPG_MAPS_BUDGET_PCT / 100;
+}
+
 // Compiles that may run at once: at least 1 (the frame's pipelines must go on), at most cap; avail_mb 0 = MemAvailable not known, maps_max <= 0 or maps < 0 = the maps
 // not known: that bound is not applied
 static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int cap) {

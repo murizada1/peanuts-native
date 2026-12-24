@@ -1169,7 +1169,7 @@ static void gmem_reach(uint64_t key, const sb_peek *p) {
 // them are written to <dir>/<key>_st<stage>_b<binding>_<ub|sb>_<address>_<size>.bin (a storage buffer up to 64 MiB, read 1 MiB at a time; at most 64 files), to run the shader
 // on the host with its real inputs (packer/spv_mesh_run.py). Monster Hunter Rise's pixel shaders e518cc4b / 59b720da walk a tree in a storage buffer and hang the GPU
 static void peek_dump(uint64_t key, int st, const vka_res *r, int ub) {
-    const char *dir = getenv("DM_VK_PEEK_DUMP"); if (!dir || !*dir || !r->size) return;
+    const char *dir = VKA_ENV_STR("DM_VK_PEEK_DUMP"); if (!dir || !*dir || !r->size) return;
     static struct { uint64_t addr, size; } seen[64]; static int ns;
     for (int i = 0; i < ns; i++) if (seen[i].addr == r->addr && seen[i].size == r->size) return;
     if (ns >= 64) return;
@@ -1432,12 +1432,16 @@ static int tex_peek_any(void) {
 }
 static int g_class_nlog;
 static void class_note(const vka_shader *sh, int st, const vka_res *r, int tid, int storage) {
-    static uint64_t seen[4096];
+    static uint64_t seen[4096]; static unsigned nseen;
     if (g_class_nlog >= 64) return;
     int want = r->dim & DMSH_VK_DIM_SINT ? 2 : r->dim & DMSH_VK_DIM_UINT ? 1 : 0;
     uint64_t h = (sh->key ^ (uint64_t)st << 56 ^ (uint64_t)r->binding << 40 ^ (uint64_t)want << 38) | 1;
     uint32_t s = (uint32_t)(h * 0x9e3779b97f4a7c15ull >> 52);
     for (uint32_t n = 0; n < 4096; n++, s = (s + 1) & 4095) { if (seen[s] == h) return; if (!seen[s]) break; }
+    // The table only serves the log line below, so the search ends for good once it is three quarters full. Without an end, a game with more (shader, binding) pairs than
+    // slots filled it after some minutes, and every texture of a new pair then walked all 4,096 slots at each draw (Tears of the Kingdom after 11
+    // minutes over several areas: 60.5 -> 58.5-59.2 fps in the same place, 9.7 % of the recording thread on one load of the search)
+    if (++nseen > 3072) { g_class_nlog = 64; VLOG("class: %u shader bindings looked at, no more are", nseen); return; }
     seen[s] = h;
     int have = vka_tex_id_class_rec(tid);
     if (have == want) return;
@@ -2705,7 +2709,7 @@ static void ss_tick(void) { if (!g_ss_t0) g_ss_t0 = ss_now(); if (!(++g_ss_tick 
 static int skip_fs(uint64_t fs) {
     static uint32_t gen = ~0u; static uint64_t keys[8]; static int nk;
     uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
-    if (g != gen) { gen = g; nk = 0; const char *e = getenv("DM_VK_SKIP_FS"); while (e && *e && nk < 8) { char *end; uint64_t k = strtoull(e, &end, 16); if (end == e) break; keys[nk++] = k; e = *end ? end + 1 : end; } }
+    if (g != gen) { gen = g; nk = 0; char b[256]; const char *e = vka_env_str("DM_VK_SKIP_FS", b, sizeof b) ? b : NULL; while (e && *e && nk < 8) { char *end; uint64_t k = strtoull(e, &end, 16); if (end == e) break; keys[nk++] = k; e = *end ? end + 1 : end; } }
     for (int i = 0; i < nk; i++) if (keys[i] == fs) return 1;
     return 0;
 }
@@ -2715,7 +2719,7 @@ static int skip_fs(uint64_t fs) {
 static int bisect_drop(vka_shader *const *sh) {
     static uint32_t gen = ~0u; static int stage = -1; static uint64_t mask, val; static _Atomic unsigned long long n;
     uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
-    if (g != gen) { gen = g; stage = -1; const char *e = getenv("DM_VK_BISECT"); unsigned long long m = 0, v = 0; int st = -1;
+    if (g != gen) { gen = g; stage = -1; char b[128]; const char *e = vka_env_str("DM_VK_BISECT", b, sizeof b) ? b : NULL; unsigned long long m = 0, v = 0; int st = -1;
         if (e && sscanf(e, "%d:%llx:%llx", &st, &m, &v) == 3 && st >= 0 && st < VKA_NSTAGE) { stage = st; mask = m; val = v; VLOG("bisect: dropping stage %d shaders with key & %llx == %llx", st, m, v); } }
     if (stage < 0 || !sh[stage] || (sh[stage]->key & mask) != val) return 0;
     if (stage != 2 && stage < 5 && sh[2]) return 0;   // a draw with a geometry shader is dropped only by a geometry stage bisect
@@ -3003,7 +3007,7 @@ DRAW_STEP int draw_shaders(draw_st *c) {
             if (k == ns && ns < 256) { seen[ns][0] = a; seen[ns++][1] = b;
                 VLOG("mesh draw: task %016llx mesh %016llx pixel %016llx, %s %d workgroups%s", sh[6] ? (unsigned long long)sh[6]->key : 0ull, (unsigned long long)a, (unsigned long long)b,
                      dw->ind ? "indirect" : "direct", dw->count, (sh[7]->e->flags & DMSH_VK_F_MESH_PRIM) ? ", per-primitive outputs" : ""); } }
-        { const char *sk = getenv("DM_VK_DRAW_SKIP_KEY");
+        { const char *sk = VKA_ENV_STR("DM_VK_DRAW_SKIP_KEY");
           if (sk && *sk) { char hex[17]; snprintf(hex, sizeof hex, "%016llx", (unsigned long long)sh[7]->key);
               if (strstr(sk, hex)) { g_skipped++; return 0; } } }
         { int c = mesh_cut(d, rt, has_rt, sh[7]->key, dw->ind, sh[1]);   // profile mesh_prepass_cut (a workaround)
@@ -3043,8 +3047,8 @@ DRAW_STEP int draw_shaders(draw_st *c) {
         if (d->tf_on && !tfc) VRED_ONCE("transform feedback not captured (the reason is logged once, above): the draw is drawn without capture");
     }
     // DM_VK_DRAW_SKIP_KEY=<pixel or mesh shader key>,... (diagnostic): the draws of those pixel shaders (mesh draws: of those mesh shaders, above) are not drawn (their pass still opens and clears), to see a pass's share of the picture
-    { static char sk[1024]; static int got; if (!got) { const char *e = getenv("DM_VK_DRAW_SKIP_KEY"); snprintf(sk, sizeof sk, "%s", e ? e : ""); got = 1; }
-      if (sk[0] && sh[1]) { char hex[17]; snprintf(hex, sizeof hex, "%016llx", (unsigned long long)sh[1]->key); if (strstr(sk, hex)) { g_skipped++; return 0; } } }
+    { const char *sk = VKA_ENV_STR("DM_VK_DRAW_SKIP_KEY");
+      if (sk && sh[1]) { char hex[17]; snprintf(hex, sizeof hex, "%016llx", (unsigned long long)sh[1]->key); if (strstr(sk, hex)) { g_skipped++; return 0; } } }
     if (d->poly.cull == NVN_FACE_FRONT_AND_BACK && !d->rast_discard) { vka_rtlog_skip(rt, has_rt, d, "not drawn: both faces culled"); return 0; }
     c->mesh = mesh; c->memu_e = memu_e; c->eq_relax = eq_relax; c->tfc = tfc;
     return 1;
@@ -3117,7 +3121,7 @@ DRAW_STEP void draw_bind_log(draw_st *c) {
         // was 5.6 % of the replay thread's CPU in Breath of the Wild (Thor, 2026-11-18, ~4,000 draws a frame) with the switch unset. At most 64 keys
         static uint32_t blgen = ~0u; static uint64_t blk[64]; static int nblk; static _Atomic int nb; int hit = 0;
         { uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
-          if (g != blgen) { blgen = g; nblk = 0; for (const char *q = getenv("DM_VK_BIND_LOG"); q && *q && nblk < 64;) { char *e; unsigned long long k = strtoull(q, &e, 16); if (e == q) break; blk[nblk++] = k; q = *e == ',' ? e + 1 : e; } } }
+          if (g != blgen) { blgen = g; nblk = 0; char b[1200]; for (const char *q = vka_env_str("DM_VK_BIND_LOG", b, sizeof b) ? b : NULL; q && *q && nblk < 64;) { char *e; unsigned long long k = strtoull(q, &e, 16); if (e == q) break; blk[nblk++] = k; q = *e == ',' ? e + 1 : e; } } }
         for (int i = 0; i < nblk && !hit; i++) hit = (sh[0] && blk[i] == sh[0]->key) || (sh[1] && blk[i] == sh[1]->key);
         // the cap is per (vertex, pixel) shader pair, DM_VK_BIND_LOG_N draws each (default 12; up to 64 pairs, then the old shared cap of 12): the first 12 draws in
         // all were one frequent pair's (12 draws of 1ccc79259434b0ce / 4ee0c8b51bec5171), and a rarer pair with the same vertex shader (the composite) never came.
@@ -3188,7 +3192,7 @@ DRAW_STEP int draw_pass_prepare(draw_st *c) {
         static vka_img *ims[64]; static int bs[64], ts[64];
         for (int i = 0; i < n && m < 64; i++) if (g_res[i].what == VKA_R_TEX && g_res[i].tid) { ims[m] = vka_tex_id_img(g_res[i].tid, g_cb); bs[m] = g_res[i].binding; ts[m++] = g_res[i].tid;
             static _Atomic int nd; if (tstats ? vka_texstats_desc_new(tstats, (int)g_res[i].binding, g_res[i].tid) : atomic_fetch_add(&nd, 1) < 32) { char why[320]; vka_tex_id_desc(g_res[i].tid, why, sizeof why); vka_img *im = ims[m - 1];
-                if (getenv("DM_VK_NANSCAN_DUMP") && im && im->d.format >= 0x79 && im->d.format <= 0x94) vka_tex_id_dump(g_res[i].tid);
+                if (VKA_ENV_STR("DM_VK_NANSCAN_DUMP") && im && im->d.format >= 0x79 && im->d.format <= 0x94) vka_tex_id_dump(g_res[i].tid);
                 vka_tex_id_check(g_res[i].tid);
                 VLOG("%s: fragment %016llx input binding %u dim %#x texture ID %d sampler %d: %s; image inited %d gpu_owned %d track %d", tstats ? "tex stats" : "NaN scan", (unsigned long long)sh[1]->key, g_res[i].binding, g_res[i].dim, g_res[i].tid, g_res[i].sid, why, im ? im->inited : -1, im ? im->gpu_owned : -1, im ? im->track : -1); } }
         if (tstats) m = texstats_table(g_cb, &d->b, sh[1]->key, g_res, n, ims, bs, ts, m, 64);   // DM_VK_TEX_STATS_TABLE: the record table's bindless textures too
@@ -3710,7 +3714,7 @@ int vka_nvn2(void) { if (g_nvn2 < 0) g_nvn2 = dm_sdk_ounce(); return g_nvn2; }  
 // translator types such an image float (its format is not in the shader facts), and a float view of the same size in its place (vka_tex.c class_twin) converts the bits as
 // floats. So the dispatch uses a pipeline whose module has those images retyped to the texture's class (vka_shader_img_module), and their records ask for views of that class.
 // From the walk (walk_all, just before); the base pipeline p when nothing is retyped or the module cannot be made. DM_VK_IMG_RETYPE=0: never (the class twin views, as before)
-static VkPipeline img_retype(vka_shader *cs, const vka_layout *lay, VkPipeline p) {
+static VkPipeline img_retype(vka_shader *cs, const vka_layout *lay, VkPipeline p, int may_skip) {
     if (!VKA_ENV("DM_VK_IMG_RETYPE", 1)) return p;
     vka_res *r = g_wk.r[5]; uint64_t um = 0, sm = 0, fm = 0;
     for (int i = 0; i < g_wk.n[5]; i++) {
@@ -3739,12 +3743,12 @@ static VkPipeline img_retype(vka_shader *cs, const vka_layout *lay, VkPipeline p
             flm |= bit; if (k == VKID_F_H4) h4 |= bit; else if (k == VKID_F_H2) h2 |= bit;
         }
     if (!(um | sm | flm)) return p;
-    VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm, flm, h4, h2);
+    VkPipeline q = vka_cs_pipeline_img(cs, lay, may_skip, um, sm, flm, h4, h2);
     if (!q && vka_pso_last_pending()) return VK_NULL_HANDLE;   // being made in the background (DM_VK_CS_ASYNC_RETYPE): no pipeline, the dispatch skipped
     if (!q && flm) {   // a module the float images cannot be made in (an atomic, a narrower write...): the integer images, the integer retype kept
         flm = h4 = h2 = 0;
         if (!(um | sm)) return p;
-        q = vka_cs_pipeline_img(cs, lay, um, sm, 0, 0, 0);
+        q = vka_cs_pipeline_img(cs, lay, may_skip, um, sm, 0, 0, 0);
         if (!q) return vka_pso_last_pending() ? VK_NULL_HANDLE : p;
     }
     if (!q) return p;
@@ -3821,7 +3825,7 @@ __attribute__((weak)) _Atomic uint64_t nvn_sync_wait_n[5];
 uint64_t vka_frame(void);
 static int dobj_on(uint64_t key) {
     if (g_do_nk < 0) {
-        g_do_nk = 0; const char *q = getenv("DM_VK_DISP_OBJ");
+        g_do_nk = 0; char b[1200]; const char *q = vka_env_str("DM_VK_DISP_OBJ", b, sizeof b) ? b : NULL;   // read once (restart only: vka_ctl.c)
         if (q && !strcmp(q, "1")) g_do_all = 1;
         else for (; q && *q && g_do_nk < 64;) { char *e; unsigned long long k = strtoull(q, &e, 16); if (e == q) break; g_do_keys[g_do_nk++] = k; q = *e == ',' ? e + 1 : e; }
         if ((g_do_all || g_do_nk) && !(g_do = calloc(DO_N, sizeof *g_do))) { g_do_all = 0; g_do_nk = 0; }
@@ -3933,7 +3937,8 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (bad) { g_skipped++; g_skip_dev[VKS_SHADER]++; return; }
     if (!sh[5]) SKIP("dispatch with no compute shader bound: skipped");
     vka_layout lay; if (!vka_layout_of(sh, 1, &lay)) SKIP("dispatch skipped: no pipeline layout");
-    VkPipeline p = vka_cs_pipeline_frame(sh[5], &lay);   // (VK_NULL_HANDLE while being made in the background, DM_VK_CS_ASYNC: the dispatch skipped)
+    int may_skip = !vkps_single_buffer_writer(sh[5]->e, sh[5]->b, dp->x, dp->y, dp->z, dp->ind);
+    VkPipeline p = vka_cs_pipeline_frame(sh[5], &lay, may_skip);   // (VK_NULL_HANDLE while being made in the background, DM_VK_CS_ASYNC: the dispatch skipped)
     if (vka_nan_on()) vka_tex_watch_dispatch(sh[5]->key);
     if (!p) { g_skipped++; if (vka_pso_last_pending()) g_skip_warm++; else g_skip_dev[VKS_PIPELINE]++; return; }   // g_skip_warm
     d->b.dispatch[0] = (uint32_t)dp->x; d->b.dispatch[1] = (uint32_t)dp->y; d->b.dispatch[2] = (uint32_t)dp->z; d->b.nvn2 = (uint32_t)vka_nvn2();
@@ -3955,10 +3960,10 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     }
     if (vka_rs_on()) rs_fetch_fix(sh, d);   // DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     if (g_do_nk || g_do_all) dobj_note(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_DISP_OBJ (g_do_nk -1: not read yet)
-    p = img_retype(sh[5], &lay, p);
+    p = img_retype(sh[5], &lay, p, may_skip);
     if (!p) { g_skipped++; g_skip_warm++; return; }   // its retyped variant is being made in the background
     {   // DM_VK_BIND_LOG=<hex key>[,…]: the binding records of those compute shaders' dispatches (the first 12 in all) (what each binding is bound to), to follow a pass's inputs and outputs
-        const char *bl = getenv("DM_VK_BIND_LOG"); static _Atomic int nb; int hit = 0;
+        const char *bl = VKA_ENV_STR("DM_VK_BIND_LOG"); static _Atomic int nb; int hit = 0;
         for (const char *q = bl; q && *q && !hit;) { char *e; unsigned long long k = strtoull(q, &e, 16); if (e == q) break; hit = k == sh[5]->key; q = *e == ',' ? e + 1 : e; }
         if (hit && atomic_fetch_add(&nb, 1) < 12)
             for (int i = 0; i < g_wk.n[5]; i++) { const vka_res *x = &g_wk.r[5][i]; char why[320] = "";
@@ -4053,11 +4058,11 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     // DM_VK_DISPATCH_LOG=1: one line per dispatch (its index in the submission's run of dispatches since the last log reset, key, groups, workgroup, shared memory, flags);
     // DM_VK_DISPATCH_SKIP=<from>[,<to>]: dispatches from..to (default: to the end) are recorded without their vkCmdDispatch, to find the one that writes a wrong picture
     uint64_t vka_frame(void); static unsigned long long nd; static uint64_t fr = ~0ull; static int lg; if (vka_frame() != fr) { fr = vka_frame(); lg = (int)VKA_ENV("DM_VK_DISPATCH_LOG", 0); nd = 0; }
-    unsigned long long di = nd++; const char *sk = getenv("DM_VK_DISPATCH_SKIP"); int skip = 0;
+    unsigned long long di = nd++; const char *sk = VKA_ENV_STR("DM_VK_DISPATCH_SKIP"); int skip = 0;
     if (sk && *sk) { char *e; unsigned long long a = strtoull(sk, &e, 10), b = *e == ',' ? strtoull(e + 1, NULL, 10) : ~0ull; skip = di >= a && di <= b; }
     if (!skip && bisect_drop(sh)) skip = 1;
     // DM_VK_DISPATCH_SKIP_KEY=<hex key>[,…]: the dispatches of those compute shaders are recorded without their vkCmdDispatch (by shader instead of by index)
-    const char *sks = getenv("DM_VK_DISPATCH_SKIP_KEY");
+    const char *sks = VKA_ENV_STR("DM_VK_DISPATCH_SKIP_KEY");
     for (const char *p = sks; !skip && p && *p;) { char *e; unsigned long long k = strtoull(p, &e, 16); if (e == p) break; skip = k == sh[5]->key; p = *e == ',' ? e + 1 : e; }
     if (lg) VLOG("dispatch %llu: %016llx groups %d,%d,%d%s local %u,%u,%u shared %u flags %#x%s", di, (unsigned long long)sh[5]->key, dp->x, dp->y, dp->z, dp->ind ? " (indirect)" : "",
                  sh[5]->e->local[0], sh[5]->e->local[1], sh[5]->e->local[2], sh[5]->e->shared, sh[5]->e->flags, skip ? " SKIPPED" : "");

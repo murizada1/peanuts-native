@@ -1,0 +1,25 @@
+# The Rust workspace (peanuts-docs/development/rust.md): the app's Rust code, built into every APK.
+[workspace]
+resolver = "2"
+members = ["android-pack-jni"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+version = "0.1.0"
+
+[workspace.dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
+jni-sys = "=0.3.0"   # no dependencies (0.3.1 and 0.4 bring a proc-macro crate)
+# .pnk build kits (peanuts-docs/development/pnk-kits.md): the format, its checks and the profile compiler, from github.com/davdxpx/pnk-crates
+pnk = { git = "https://github.com/davdxpx/pnk-crates", rev = "093ee326a8871569bec8cc9a83b7e6d9f576a301" }
+pnk-format = { git = "https://github.com/davdxpx/pnk-crates", rev = "093ee326a8871569bec8cc9a83b7e6d9f576a301" }
+pnk-profile = { git = "https://github.com/davdxpx/pnk-crates", rev = "093ee326a8871569bec8cc9a83b7e6d9f576a301" }
+serde_json = "1"
+
+[profile.release]
+lto = true
+opt-level = 3
+strip = true

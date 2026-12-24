@@ -114,6 +114,8 @@ int main(void) {
     CHECK(vkpg_slots(64000, -1, 0, 99) == VKPG_CAP_MAX, "the cap's own limit");
     CHECK(vkpg_slots(6430, 10616, 65530, 4) == 4, "16 %% of the maps: room for the cap (got %d)", vkpg_slots(6430, 10616, 65530, 4));
     CHECK(vkpg_slots(6430, 33600, 65530, 4) == 2, "the market's 33,600 of 65,530 maps: 15,500 to the budget, two (got %d)", vkpg_slots(6430, 33600, 65530, 4));
+    CHECK(!vkpg_prep_maps_full(10616, 65530) && vkpg_prep_maps_full(49200, 65530), "preparing may stop at the maps budget, a draw may not");
+    CHECK(!vkpg_prep_maps_full(-1, 65530) && !vkpg_prep_maps_full(63064, 0), "unknown maps or limit: go on");
     CHECK(vkpg_slots(6430, 49200, 65530, 4) == 1, "past the budget (75 %%): one");
     CHECK(vkpg_slots(6430, 65530, 65530, 4) == 1, "at the limit: still one (the frame's pipelines must be made)");
     for (long m = 0; m < 65530; m += 101) CHECK(vkpg_slots(6430, m + 101, 65530, 4) <= vkpg_slots(6430, m, 65530, 4), "never more as the maps climb (%ld)", m);

@@ -34,10 +34,14 @@ public class Context {
     public PackageManager getPackageManager() { return pm; }
     public String getPackageName() { return "test"; }
     public File getFilesDir() { return new File("private"); }
+    public File getCacheDir() { return new File("private/cache"); }
     public Context getAssets() { return this; }
     public Context getApplicationContext() { return this; }
+    public String kitOnly = "";   // a game the APK has no files of
+    public String[] list(String dir) { return dir.equals("profiles") ? new String[] {"title.seed", "title.profile.bin"} : new String[0]; }
     public InputStream open(String path) throws IOException {
         opens++;
+        if (path.equals("profiles/" + kitOnly + ".profile.bin")) throw new FileNotFoundException(path);
         if (path.equals("pack/tools.zip")) {
             if (tools == null) throw new FileNotFoundException(path);
             return new ByteArrayInputStream(tools);
@@ -56,6 +60,7 @@ public class Context {
         return new AssetFileDescriptor(apk, before.length, tools.length);
     }
 }''',
+            'dev/peanuts/build/ModdedBuild.java': 'package dev.peanuts.build; class ModdedBuild { static boolean isVariantPack(java.io.File f) { return f.getName().startsWith("variant"); } }',
             'android/content/res/AssetFileDescriptor.java': '''package android.content.res;
 import java.io.*;
 public class AssetFileDescriptor implements Closeable {
@@ -68,6 +73,30 @@ public class AssetFileDescriptor implements Closeable {
 }''',
             'dev/peanuts/app/BuildConfig.java': '''package dev.peanuts.app;
 public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = ""; public static boolean NX_MOD_KITS = true; }''',
+            'org/json/JSONException.java': '''package org.json;
+public class JSONException extends Exception { public JSONException(String m) { super(m); } }''',
+            'org/json/JSONArray.java': '''package org.json;
+public class JSONArray { public int length() { return 0; } public String getString(int i) throws JSONException { return ""; } public JSONObject getJSONObject(int i) throws JSONException { return new JSONObject(); } }''',
+            'org/json/JSONObject.java': '''package org.json;
+import java.util.*;
+public class JSONObject {
+    public static final Object NULL = new Object();
+    public JSONObject() {}
+    public JSONObject(String s) throws JSONException {}
+    public JSONObject put(String k, Object v) throws JSONException { return this; }
+    public boolean has(String k) { return false; }
+    public boolean isNull(String k) { return true; }
+    public Iterator<String> keys() { return Collections.emptyIterator(); }
+    public String getString(String k) throws JSONException { return ""; }
+    public String optString(String k, String d) { return d; }
+    public int getInt(String k) throws JSONException { return 0; }
+    public int optInt(String k, int d) { return d; }
+    public long optLong(String k, long d) { return d; }
+    public boolean optBoolean(String k, boolean d) { return d; }
+    public JSONObject getJSONObject(String k) throws JSONException { return this; }
+    public JSONObject optJSONObject(String k) { return null; }
+    public JSONArray optJSONArray(String k) { return null; }
+}''',
             'Check.java': '''import android.content.Context;
 import dev.peanuts.build.GenericProfile;
 import dev.peanuts.app.BuildConfig;
@@ -113,12 +142,35 @@ public class Check {
 
         Path pack = Files.createDirectory(Path.of("mod"));
         Path override = pack.resolve("profile.bin");
-        Files.write(override, new byte[]{4});
+        c.profile = new byte[] {'P', 'N', 'R', 'P', 1, 0, 0, 0, 3};
+        byte[] four = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 4}, five = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 5}, older = {'P', 'N', 'R', 'P', 0, 0, 0, 0, 6};
+        Files.write(override, four);
         Path mod = file(GenericProfile.envLines(c, "title", pack.toFile()).get(0));
-        assert Files.readAllBytes(mod)[0] == 4 && !mod.equals(file(updated.get(0)));
-        Files.write(override, new byte[]{5});
+        assert Files.readAllBytes(mod)[8] == 4 && !mod.equals(file(updated.get(0)));
+        Files.write(override, five);
         GenericProfile.envLines(c, "title", pack.toFile());
-        assert Files.readAllBytes(mod)[0] == 5;
+        assert Files.readAllBytes(mod)[8] == 5 && GenericProfile.outdated(c, "title", pack.toFile()) == null;
+        // one of another app version, which the host refuses: a build with mods says what to do, and the build that makes it new does not read it
+        c.pm.lastUpdateTime++;
+        Files.write(override, older);
+        assert GenericProfile.outdated(c, "title", pack.toFile()).contains("again with its mods");
+        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", pack.toFile()).get(0)))[8] == 3;
+        // ... a game the app knows, built with a .pnk kit, plays with the app's profile; one that only a kit knows says what to do
+        Files.write(pack.resolve(dev.peanuts.build.PnkStore.BUILT_WITH), "kit\\tid 1.0.1 sha\\n".getBytes());
+        assert GenericProfile.outdated(c, "title", pack.toFile()) == null;
+        c.kitOnly = "kitgame";
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()).contains("Build the game again to play");
+        // ... the variant's folder says that mods made it, also where a kit is installed: the app's own profile lacks their modules
+        Path variant = Files.createDirectory(Path.of("variant"));
+        Files.write(variant.resolve("profile.bin"), older);
+        Files.write(variant.resolve(dev.peanuts.build.PnkStore.BUILT_WITH), "kit\\tid 1.0.1 sha\\n".getBytes());
+        assert GenericProfile.outdated(c, "title", variant.toFile()).contains("again with its mods");
+        assert Arrays.equals(Files.readAllBytes(override), older);   // the pack's file stays as it is
+        Files.write(override, new byte[] {'P', 'N'});   // a cut one
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()) != null;
+        c.pm.lastUpdateTime++;
+        Files.write(override, five);
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()) == null && GenericProfile.outdated(c, "title", Path.of("none").toFile()) == null;
         // a pack a remote APK built keeps its build kit's play files (<pack>/kit/)
         Path built = Files.createDirectories(Path.of("built/kit"));
         byte[] own = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 10}, kept = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 20}, later = {'P', 'N', 'R', 'P', 2, 0, 0, 0, 30};
@@ -141,8 +193,8 @@ public class Check {
         Files.write(built.resolve("profile.bin"), new byte[]{'P', 'N'});   // a cut one
         assert Arrays.equals(Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0))), later);
         // a mod's own profile.bin still comes first
-        Files.write(built.getParent().resolve("profile.bin"), new byte[]{9});
-        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0)))[0] == 9;
+        Files.write(built.getParent().resolve("profile.bin"), new byte[]{'P', 'N', 'R', 'P', 2, 0, 0, 0, 9});
+        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0)))[8] == 9;
         // a pack a bundled APK built, in a remote one without its kit and without network: the APK's own profile, and the list the bundled APK made
         Path before = Files.createDirectories(Path.of("before"));
         List<String> moved = GenericProfile.envLines(c, "title", before.toFile());
@@ -186,7 +238,7 @@ public class Check {
             (work / 'expected.manifest').write_bytes(bytes.fromhex('00000000000000aa' '00000000000000cc') + bytes(32) + bytes([2, 0, 0, 0, 1, 0, 0, 0]) + bytes(8))
             (work / 'expected.pairs').write_bytes(bytes.fromhex('00000000000000aa00000000000000bb' '00000000000000bb00000000000000aa'))
             build = ROOT / 'app/src/main/java/dev/peanuts/build'
-            subprocess.run(['javac', '-d', '.', *sources, *(build / n for n in ('GenericProfile.java', 'ProfilePairs.java', 'ProfileManifest.java', 'Kits.java', 'ModKits.java', 'KitNotes.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java')),
+            subprocess.run(['javac', '-d', '.', *sources, *(build / n for n in ('GenericProfile.java', 'ProfilePairs.java', 'ProfileManifest.java', 'Kits.java', 'ModKits.java', 'KitNotes.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java', 'PnkStore.java', 'PnkImporter.java', 'PnkNative.java')),
                             *(build.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bflan.java', 'Bflyt.java', 'Bntx.java', 'Msbt.java', 'Sarc.java'))], cwd=work, check=True)
             subprocess.run(['java', '-ea', 'Check'], cwd=work, check=True)
 

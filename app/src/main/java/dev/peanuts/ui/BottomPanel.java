@@ -109,7 +109,7 @@ public final class BottomPanel extends Presentation {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         Themes.apply(getContext());   // the chosen theme: a presentation's context starts from the display's, not the activity's
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);   // the controller stays on top
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);   // the controller stays on top; a keyboard goes over this window (CompanionPage)
         getWindow().setDecorFitsSystemWindows(false);                            // no black band for system bars
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(PUi.col(getContext(), R.color.pn_bg)));
         Context c = getContext();
@@ -924,7 +924,7 @@ public final class BottomPanel extends Presentation {
             pill.setPadding(PUi.dp(c, 10), PUi.dp(c, 5), PUi.dp(c, 10), PUi.dp(c, 5));
             cardMark.addView(pill, PUi.wrap());
         } else {
-            boolean danger = k.kind == BottomScreen.Card.K_NO_PROFILE || !"Build needed".equals(k.state);
+            boolean danger = k.kind == BottomScreen.Card.K_NO_PROFILE || (!"Build needed".equals(k.state) && !"Kit available".equals(k.state));
             TextView pill = PUi.text(c, k.state, 12, danger ? R.color.pn_danger : R.color.pn_on_primary, 700);
             pill.setSingleLine(true);
             pill.setBackground(ThemeParts.surface(c, danger ? ThemeParts.Part.PILL : ThemeParts.Part.PRIMARY, PUi.col(c, danger ? R.color.pn_danger_tint : R.color.pn_primary), PUi.dp(c, 999), 0, 0));

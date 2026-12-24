@@ -26,7 +26,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Games:** EA SPORTS FC 27's black pictures and its update at 60 fps, Frostbite games no longer held at 30 Hz, Minecraft Dungeons II's GPU hang at the boat, and AO Tennis 2's white crowd. (#2402, #2447, #2448, #2451, #2466)
 - **Graphics:** Kirby and the Forgotten Land's trees and star door frames: a vertex input no attribute feeds reads (0, 0, 0, 1). (#1702)
 
-### [@davdxpx](https://github.com/davdxpx) | Co-maintainer & release manager
+### [@davdxpx](https://github.com/davdxpx) | Co-Lead & Chief Architect
 
 - **Brought to Peanuts Native:** Tomodachi Life: Living the Dream
 - **Peanuts Local:** Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step. Just press Play, then make or join a room in the game, for every game Home shows. (#1221 to #1226, #1483, #1505, #1663, #2173)
@@ -93,6 +93,10 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Get mods:** The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab. (#2099)
 - **App:** Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, a floating stick that starts under the thumb, a cross D-pad and each button's own opacity and color, Home's buttons as one compact bar, and an icon for every new row. (#2527, #2534, #2567, #2568, #2700, #2702)
 - **Builds:** The 0.2.1 fixes: a card that no longer asks to build again after a good build, a game with a second program made into one .nup, mods that reach the game, Luigi's Mansion 3 and Tears of the Kingdom with their settings of 0.1.11 again, Monster Hunter Rise at the merchant, run logs with only what the player changed, What's new only while a newer build kit waits, Settings' sidebar at full height on a wide screen, and touch on MediaTek phones. (#2655 to #2659, #2661, #2664, #2669, #2673, #2678, #2681, #2684, #2717, #2719, #2803)
+- **.pnk build kits and pnk-crates:** Single-file .pnk build kit format with manifest, digests, Ed25519 trust, delegation, and revocation verification, and feed verification in the shared GPL-3.0 pnk-crates library, integrated into every APK with the import screen. (#3458 to #3461, #3595)
+- **peanuts-kits:** Signed kit catalog repository with CI validation, rolling release pipeline, game profiles, kit updates, kit-in-progress tracking, and the searchable supported games list.
+- **Peanuts Native Builder:** Official desktop builder app for Windows and Linux that builds games on a computer and copies them over USB.
+- **Mistel (.mncf):** The .mncf cheat format library with the Mistel contributors (MIT).
 
 ### [@tapionallanaire](https://github.com/tapionallanaire) | Core team & backend developer
 
@@ -192,6 +196,10 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Import:** A file that is no dump names itself on the card, a dump whose last entry only looks cut off imports, a meta NCA that does not read says why, and Display Fill follows the build of the card you opened. The importer's check reads only inside the block. (#1319, #1561, #1563, #1928, #1935)
 - **Builds:** Load NSP / XCI directly reads an archive's slices instead of copying it for each job (Super Smash Bros. Ultimate), and a guest Vulkan game's other version stops before the rewrite, with its own card (Hades). (#1929, #2294)
 - **Host:** A start no longer hangs on the log lock (PICROSS S), mod ports on games played from their NSP or XCI files, and the Unreal heap's lock. (#2399, #1562, #2295)
+- **Speed:** Long sessions keep their speed: a texture set up again leaves the list of known textures. (#3689)
+- **Builds:** A build that lost a file is made again, and a base game without files imports with the update that carries them (Batman). (#2925, #3695)
+- **Controls:** The phone's gyroscope works after deep sleep. (#3325)
+- **Graphics:** The Binding of Isaac's ending movies no longer close the game, and shaders for Adreno 650. (#3205, #3690)
 
 ### [zelkibuilds](https://github.com/zelkibuilds)
 
@@ -214,6 +222,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Controls:** The inline keyboard takes UTF-8 text. (#2383)
 - **Builds:** Shader results streamed to disk while a big game's shaders are found, so Batman: Arkham Asylum and Unity games no longer run out of memory, and fewer workers after a memory abort. (#2598, #2616, #2622, #2633)
 - **Speed:** OCTOPATH TRAVELER's party followers without 30 Hz jitter above 30 fps. (#1219)
+- **Graphics:** Kingdom Hearts and other games with their own Vulkan start with Turnip on newer Android versions. (#3839)
 
 ### [buinghia98](https://github.com/buinghia98)
 
@@ -264,6 +273,9 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Host:** RAM disks mount again after an unmount, so Paper Mario: The Thousand-Year Door goes on past the Glitz Pit. (#1871)
 - **Speed:** No submit scans before a list records a fence, no mesh shader keys formatted with the filter off, and frame generation that no longer waits forever after a rejected frame. (#1593, #2963, #2965)
 - **Builds:** Early Unreal version 8 paks, Telltale shader archives, modules in LZ4 containers (Super Mario Sunshine), Unreal shared shader paks only through their decoder (Pikmin 4), Breath of the Wild's clip depth, and Minecraft: Story Mode's thread stacks. (#1395, #1397, #2867, #2113, #1990, #1398)
+- **Builds:** Prepare from very large games needs less memory, updates that take all their files from the base game import, and a .nup with several programs keeps each in its own folder. (#3359, #3566, #3585)
+- **Graphics:** Shader preparation stops before the memory runs out and keeps its progress, textures survive a reused pool (Breath of the Wild's movie), and a present that fails keeps its place. (#2955, #2967, #3519, #3533, #3590, #3660)
+- **Games:** WarioWare: Move It!'s HOME button protection per controller, and late movie pictures (Gabby's Dollhouse). (#3008, #3583)
 
 ### [ddagent](https://github.com/ddagent)
 
@@ -371,6 +383,9 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Tools:** peanuts-packer.ps1 hands a whole word to the tool. (#1633)
 - **Games:** Ori and the Will of the Wisps starts on Qualcomm's driver and no longer crashes at the start, with a host lock a game's own code lacks. (#1212, #1213)
 - **Graphics:** Compute shaders that pin a subgroup size no longer crash Qualcomm's driver. (#2705)
+- **Hold, turbo and macros:** A button can stay pressed, repeat or play a macro, for a controller and for the on-screen one. (#3543)
+- **Controls:** The right stick inverted, a cross D-pad with its own sizes, and a vibration of your own for the on-screen buttons. (#3541, #3636, #3680)
+- **Controls:** Wired Xbox 360 controllers that Android does not see as one, over USB with rumble. (#3658)
 
 ### [trefeon](https://github.com/trefeon)
 
@@ -504,6 +519,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 ### [JohnnyM93](https://github.com/JohnnyM93)
 
 - **Speed:** A refresh rate the game's frame rate divides evenly, whole frame steps that keep the game clock at real time, sound that follows the frame step (Super Mario Bros. Wonder), and less replay work: the completion thread, the upload query, the mesh look-ahead and shader-code pool lookups only when they are needed. (#1553, #2741, #3223, #1600, #1616, #1617)
+- **Saves:** A storage read error no longer drops good save files. (#3410)
 
 ### [CerberusRev](https://github.com/CerberusRev)
 
@@ -530,11 +546,54 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Builds:** Zstd blocks in Unreal paks (BRAVELY DEFAULT II). (#2858)
 
+### [vfvx001](https://github.com/vfvx001)
+
+- **Graphics:** ZeroFG as a second frame generator, so frame generation runs without a Lossless.dll. (#3048)
+
+### [SennNova](https://github.com/SennNova)
+
+- **App:** Focus rings, readable text on glass, Home and the in-game menu with a controller, and pages without leftover animations. (#3208, #3209)
+- **Controls:** The list of controllers is read without holding up the screen. (#3261)
+- **Graphics:** A switch between docked and handheld no longer leaves a black screen in games that wait for the event. (#3106)
+
+### [marcinsz89](https://github.com/marcinsz89)
+
+- **Builds:** Games from `.pnk` build kits get their recommended settings, and the kits are checked against the right tables. (#3657, #3799)
+
+### [albiethegit](https://github.com/albiethegit)
+
+- **Mods:** A files mod can be sent to one of the game's DLC. (#3001)
+
+### [UrDone4](https://github.com/UrDone4)
+
+- **App:** A picked save folder works for a game of a collection. (#3775)
+
+### [NumenoreanJedi](https://github.com/NumenoreanJedi)
+
+- **App:** The warning for an untested version can stay away for one game version. (#3347)
+
+### [aidencantcode](https://github.com/aidencantcode)
+
+- **Speed:** Long sessions keep their speed in Tears of the Kingdom: a full shader table ends its search at once. (#3229)
+
+### [mintysheep](https://github.com/mintysheep)
+
+- **Host:** Disgaea 4 Complete+ no longer closes at its first sound. (#3808)
+
+### [mushishixian](https://github.com/mushishixian)
+
+- **Host:** Atelier Ayesha DX starts: the played samples of an audio output, and a program's arguments. (#2843, #2845)
+
+### [gabrie](https://github.com/gabrie)
+
+- **App:** Companions fill the whole second display. (#3038)
+
 ## Features
 
 | Feature | What it is | Made by | Pull requests |
 |---|---|---|---|
 | .pchtxt patches | Applied as they are, no PC and no IPS, and Ryujinx zips install as they are packed. | [davdxpx](https://github.com/davdxpx) | #1092 |
+| .pnk build kits and pnk-crates | Single-file .pnk build kit format with manifest, digests, Ed25519 trust, delegation, and revocation verification, and feed verification in the shared GPL-3.0 pnk-crates library, integrated into every APK with the import screen. | [davdxpx](https://github.com/davdxpx) | #3458 to #3461, #3595 |
 | A mod's own shaders | Models and effects a mod brings draw completely, its shaders are translated once. | [davdxpx](https://github.com/davdxpx) | #1147 |
 | amiibo | A stand of the host's own with no keys, the amiibo area of a game's page with import, and the card, tab and show while a game looks for one. | [davdxpx](https://github.com/davdxpx) | #711 to #713, #1329 |
 | App updates | A page with the whole notes, a download that goes on where it stopped, every failure in words, and a Changelog in Settings. Hotfix versions and a Beta channel: the update page marks a beta, and the switch works at once. | [davdxpx](https://github.com/davdxpx) | #1344, #1345, #1481, #1502 |
@@ -561,6 +620,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 | Get mods | The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab. | [davdxpx](https://github.com/davdxpx) | #2099 |
 | GPU driver page | Picking and adding a driver, and Mali phones pointed to a PanVK build that can run games. | [davdxpx](https://github.com/davdxpx) | #106, #296 |
 | Guest Vulkan | The presentation path for games that bring their own Vulkan renderer. | [tapionallanaire](https://github.com/tapionallanaire) | #996 |
+| Hold, turbo and macros | A button can stay pressed, repeat or play a macro, for a controller and for the on-screen one. | [ltkien0105](https://github.com/ltkien0105) | #3543 |
 | Home | Five views, the phone dock, filter tabs only where there are games, Continue and New, the jump by letter, the tablet split, the pad's own buttons, and long libraries that stay quick. | [davdxpx](https://github.com/davdxpx) | #897, #1115 |
 | Import pack | A pack made on a computer or another phone, before the first build. | [davdxpx](https://github.com/davdxpx) | #260, #404 |
 | In-game menus | The game menu for the session, the quick menu with its tabs, two menus, one menu or the bottom screen, and a quick menu button of your own. | [davdxpx](https://github.com/davdxpx) | #678 to #680 |
@@ -568,11 +628,14 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 | Issue forms and the game catalog | Seven forms and the Supported games table from one source, kept up to date by themselves. | [davdxpx](https://github.com/davdxpx) | #175 |
 | Load NSP and XCI directly | Uncompressed files build and play in place, without a second copy. | [tapionallanaire](https://github.com/tapionallanaire) | #1183 |
 | Menu sounds | A soft tone for each step, choice and Play, with one switch shared with the in-game menus. | [davdxpx](https://github.com/davdxpx) | #1019 |
+| Mistel (.mncf) | The .mncf cheat format library with the Mistel contributors (MIT). | [davdxpx](https://github.com/davdxpx) |  |
 | Mod kits | A ported mod's conversion as a signed kit with versions, What's new, Update and Go back, CTGP Deluxe first. | [davdxpx](https://github.com/davdxpx) | #1343 |
 | On-screen controller | Every button, stick and the D-pad on its own: drag it, size it from 0.5x to 4x, hide it or reset it, with touches that feel right between buttons and on the D-pad. A settings page with a live preview, a layout for each game, colours and a flat, bold look, sticks that sit under your thumb or turn the camera with a swipe, controls that hide while a controller is in use, Home, Capture and buttons that press several at once, a game's own settings, and layouts shared as .pnc files or brought over from RetroArch. | [davdxpx](https://github.com/davdxpx) | #2302, #2303, #2309, #2419 to #2423, #2426, #2427 |
 | Online play in the host | Mario Kart 8 Deluxe signs in, matches and finishes races on Nextendo Network, Animal Crossing: New Horizons signs in and hosts, each host's certificate pinned, and network waits that never hold the game's core. The Nextendo provider is switched off for now, since Nextendo has shut down its servers, and its code stays. | [elliott-groves](https://github.com/elliott-groves) | #2267 |
 | Peanuts Local | Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step. Just press Play, then make or join a room in the game, for every game Home shows. | [davdxpx](https://github.com/davdxpx) | #1221 to #1226, #1483, #1505, #1663, #2173 |
+| Peanuts Native Builder | Official desktop builder app for Windows and Linux that builds games on a computer and copies them over USB. | [davdxpx](https://github.com/davdxpx) |  |
 | Peanuts Online | Online play on Nextendo Network with each user's own account. The game page and the quick menu's Online card say whether and as whom a game plays online, and your Nextendo friends, play history and what friends see are in the app. Mario Kart 8 Deluxe is the first game. The Nextendo provider is switched off for now, since Nextendo has shut down its servers, and its code stays. | [davdxpx](https://github.com/davdxpx) | #2267, #2269 to #2276 |
+| peanuts-kits | Signed kit catalog repository with CI validation, rolling release pipeline, game profiles, kit updates, kit-in-progress tracking, and the searchable supported games list. | [davdxpx](https://github.com/davdxpx) |  |
 | Play beside other apps' sound | Music or a video goes on while a game runs. | [beep124214eaw](https://github.com/beep124214eaw) | #819 |
 | Pop-ups | Short messages that slide in over the game and go on their own, with a second line, ones that stay until you act, and the app's look. Every dialog has the same clean spacing and edges. | [davdxpx](https://github.com/davdxpx) | #1139, #1868, #2432, #2433 |
 | Save cheats as a ZIP | The cheats you added leave the app again, byte for byte, in the folders a Switch with Atmosphère reads. | [davdxpx](https://github.com/davdxpx) | #1330 |

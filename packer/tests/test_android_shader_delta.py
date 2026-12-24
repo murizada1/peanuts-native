@@ -563,6 +563,16 @@ class Launcher(unittest.TestCase):
         self.assertEqual(vk_android_win.expand_args(['--target', 'vulkan', 'pkg', 'out', '@' + str(f)]),
                          ['--target', 'vulkan', 'pkg', 'out', '00000000000000aa', '00000000000000bb'])
 
+    def test_same_map_rows(self):
+        want, have = self.tmp / 'profile.tsv', self.tmp / 'split.tsv'
+        want.write_bytes(b'# older header\npackage\tindex\na.bin\t0\nb.bin\t1\n')
+        have.write_bytes(b'package\tindex\r\n# new wording\r\na.bin\t0\r\nb.bin\t1')
+        self.assertEqual(self.java('same', want, have), 'true')
+        for rows in (b'a.bin\t0', b'b.bin\t1\na.bin\t0', b'a.bin\t0\nb.bin\t2', b'a.bin\t0\n\nb.bin\t1'):
+            have.write_bytes(b'package\tindex\n' + rows + b'\n')
+            self.assertEqual(self.java('same', want, have), 'false')
+            self.assertEqual(self.java('same', have, want), 'false')
+
     def test_absent_optional(self):
         """A split that lacks only keys of the profile's shader_optional.tsv is the profile's (PackService splitMatchesProfile), and the shaders step leaves those out;
         a missing key that is not optional, a key the profile lacks, or no shader_optional.tsv is not"""
@@ -664,6 +674,14 @@ class Launcher(unittest.TestCase):
         assert mkw_match is not None   # require the displayed duration range.
         mkw = [int(x) for x in mkw_match.groups()]
         self.assertTrue(dkb[0] >= int(lo) and 40 <= dkb[1] <= 50 and mkw[0] < dkb[0] and mkw[1] < dkb[1], (dkb, mkw))
+
+    def test_an_unknown_count(self):   # a game a .pnk kit adds has no shader count in its row (PnkStore.overlayIndex): Prepare said "it makes 0 shaders", in 7-14 minutes
+        self.assertEqual([self.java('count', n) for n in (22852, 0)], ['22,852 shaders', "the game's shaders"])
+        self.assertEqual(self.java('job', 0), 'a few minutes to over half an hour')
+        self.assertTrue(self.java('minutes', 0).endswith(' a few minutes to over half an hour'))
+        card = (REPO / 'app/src/ondevice/java/dev/peanuts/app/Ondevice.java').read_text(encoding='utf-8')
+        self.assertIn('then it makes %s for this phone, %s in the background', card)
+        self.assertIn('ShaderLibs.countText(Locale.getDefault(), prof.shaderTotal)', card)
 
 
 class RequireAll(unittest.TestCase):

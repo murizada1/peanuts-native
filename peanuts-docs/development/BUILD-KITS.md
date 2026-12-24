@@ -4,6 +4,7 @@ A game's build kit is what the app needs to build that one game: its profile's t
 `shader_pairs.tsv`, `game.tsv` and the rest) and its play files (`profiles/<title ID>.profile.bin`, `.seed`, `.programs`). Most of the APK
 used to be these tables, for every game, whether the player had the game or not. A kit is data only: code (a profile's `patches.py`) stays in
 the APK, its patch tables as data rows (`patches.tsv`) come with the kit, and the app fetches nothing before the player allows it ([Trust](#trust)).
+A `.pnk` file is a build kit in another form: one file that a player imports, with its own manifest and signature ([pnk-kits.md](pnk-kits.md)).
 
 Build kits are developed by [@davdxpx](https://github.com/davdxpx), and every kit says so in its zip comment.
 
@@ -210,7 +211,7 @@ At a translator change:
    carries no manifest.
 2. **Once it is on `dev`, the maintainer or each game's owner** (one of the named authors in its kit notes who has the game) builds its library with `dev`'s tools on a
    computer (`scripts/pack_android.py`, or `scripts/peanuts_build.py`). `vk_android_build.py --publish-delta <its v-<V> folder> [<an older v-<V>
-   folder>]` writes `games/<title ID>/vk_delta.tsv`; an older library named adds its `from` row, Prepare's estimate of what its update translates.
+   folder>] [--package=<the split's package folder>]` writes `games/<title ID>/vk_delta.tsv`; an older library named adds its `from` row, Prepare's estimate of what its update translates. A profile with a selected set (`shader_seen.tsv`) and no `pso_pairs.tsv` of its own needs `--package`: the set's paired pixel shaders come from the split's pairs, as in the build.
    Commit it, then [the next version](#the-versions) with `kits.py next --only <title ID>`: one pull request with the game's folder and notes alone.
 3. **The release** builds every kit from its tree, so a game whose manifest is of the release's translator gets the shorter shader update from the first
    day. `kits.py verify` names the manifests that are not. A manifest made on `dev` is of `dev`'s translator: when `dev` changes it again before the
@@ -420,7 +421,7 @@ deletes and writes nothing.
   "Not checked": builds of the game use it and say so, no fix is asked about meanwhile, and Settings › App › Build kits stops using it.
   With **Allow unsigned build kits** on, such a file is an [unsigned kit](#unsigned-kits) instead: checked as one, and used only after the player's yes.
   Such a file is read with limits (a zip bomb): at most 256 MB unpacked, and at most 16 MB for each file it compares (`kit.tsv`, `game.tsv`,
-  play files). The largest kit unpacks to 26 MB today.
+  play files). The largest kit unpacks to 26 MB today. A `.pnk` file goes to the `.pnk` import instead ([pnk-kits.md, Importing](pnk-kits.md#importing)).
 - Placing a kit replaces the game's folder of the unpacked tools only when the kit has the game's `game.tsv`, and keeps its `patches.py`.
 - The cache is `files/peanuts/kits/<sha256>.zip`. After an app update, kits no manifest of the new version names are removed.
 - **A pack made on a computer** (`scripts/peanuts_build.py`) gets `<pack>/kit/pairs.bin` from the checkout's tables, with the same rule, so

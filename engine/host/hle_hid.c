@@ -214,7 +214,7 @@ void hid_keys_init(void) {
 }
 
 // DM_CTL=<file> (for driving a game step by step from a shell): the host reads the lines appended to the file (polled every 100 ms) and acts on each at once:
-//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "env KEY=VALUE" sets a switch in the environment and for the replay (dm_gfx_ctl_env, below), "cvarf <main offset> <value>" sets an Unreal float console variable
+//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "env KEY=VALUE" sets a switch for the replay, not in the process environment (dm_gfx_ctl_env, below), "cvarf <main offset> <value>" sets an Unreal float console variable
 //   (hle_fpslock.c dm_ctl_cvar_f32; "cvari" an int one), "peek <address> <count>" logs that many floats of guest memory, "memdump <address> <bytes> <path>" saves guest memory
 //   to a file (a buffer texture's storage, which the pass dump's tbuf lines print, holds what the GPU wrote: buffer textures are views of the pool), "drag <x0> <y0> <x1> <y1> [seconds=0.3]" moves one finger in a straight line between the two normalized picture
 //   points over that time and lifts it (the touch screen's pans and swipes, hle_touch.c gesture_sample), "dump" logs what each guest thread waits on and the graphics wait points
@@ -627,9 +627,16 @@ HLE_FORCE("_ZN2nn3hid14DisconnectNpadERKj", "disconnect a controller: the front 
         if (!atomic_exchange(&said, 1)) LOG("hid: the game disconnects npad %#x, the console's own controls: they stay connected, as on a console (said once)", *id);
         return;
     }
-    LOG("hid: the game disconnects npad %#x (player %d)", id ? *id : 0, p + 1);
+    // An npad with no controller has nothing to let go, and its style does not change. A game may ask that of every npad each frame, and an event for each call
+    // sent it back to look at its controllers every time
+    if (!id || !style_of(*id)) {
+        static _Atomic uint32_t said_empty; uint32_t bit = id ? id_bit(*id) : 0;
+        if (!(atomic_fetch_or(&said_empty, bit) & bit) && bit) LOG("hid: the game disconnects npad %#x, which has no controller: nothing to do (said once)", *id);
+        return;
+    }
+    LOG("hid: the game disconnects npad %#x (player %d)", *id, p + 1);
     void (*fn)(int, int, int) = atomic_load(&g_assign_fn);
-    if (p >= 0 && fn) { fn(DM_PAD_DISCONNECT, p, 0); style_changed(id ? *id : 0); }
+    if (p >= 0 && fn) { fn(DM_PAD_DISCONNECT, p, 0); style_changed(*id); }
 }
 static uint32_t g_hold_type;
 HLE_FORCE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", "Joy-Con hold orientation; the host only records it", void, h_hid_HoldType, int t) { g_hold_type = (uint32_t)t; }
@@ -989,6 +996,16 @@ HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj", "handheld con
 HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj", "dual Joy-Con current state (not connected on the host)", void, h_hid_StateJoyDual, NpadState *s, const uint32_t *id) { fill(s, *id, STYLE_JOYDUAL); }
 HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", "left Joy-Con current state (not connected on the host)", void, h_hid_StateJoyLeft, NpadState *s, const uint32_t *id) { fill(s, *id, STYLE_JOYLEFT); }
 HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", "right Joy-Con current state (not connected on the host)", void, h_hid_StateJoyRight, NpadState *s, const uint32_t *id) { fill(s, *id, STYLE_JOYRIGHT); }
+
+// HOME is handled by the front end. Keep the game's accidental press setting per npad, including before a controller connects.
+static _Atomic uint32_t g_home_protection;
+HLE_FORCE("_ZN2nn3hid44IsUnintendedHomeButtonInputProtectionEnabledERKj", "read the HOME button setting for this npad", bool, h_hid_GetHomeProtection, const uint32_t *id) {
+    return (atomic_load(&g_home_protection) & id_bit(*id)) != 0;
+}
+HLE_FORCE("_ZN2nn3hid41EnableUnintendedHomeButtonInputProtectionERKjb", "remember the HOME button setting for this npad", void, h_hid_SetHomeProtection, const uint32_t *id, bool enabled) {
+    if (enabled) atomic_fetch_or(&g_home_protection, id_bit(*id));
+    else atomic_fetch_and(&g_home_protection, ~id_bit(*id));
+}
 
 static uint32_t g_comm_mode, g_hh_mode;
 HLE_FORCE("_ZN2nn3hid18GetNpadJoyHoldTypeEv", "Joy-Con hold orientation: returns the value that was set", int, h_hid_GetHold, void) { return (int)g_hold_type; }

@@ -134,6 +134,7 @@ static void ins_insert_n(M *m, size_t k, Ins *const *xs, size_t n)
 {
     if (k > m->nins) k = m->nins;   /* list.insert past the end appends */
     ins_cap(m, m->nins + n);
+    if (!n) return;   /* memmove and memcpy want real pointers even for 0 bytes, and xs may be NULL then */
     memmove(m->ins + k + n, m->ins + k, (m->nins - k) * sizeof *m->ins);
     memcpy(m->ins + k, xs, n * sizeof *m->ins); m->nins += n;
 }
@@ -145,8 +146,9 @@ static void ins_replace(M *m, size_t a, size_t b, Ins *const *xs, size_t n)   /*
     if (a > m->nins) a = m->nins;
     size_t tail = m->nins - b;
     ins_cap(m, a + n + tail);
-    memmove(m->ins + a + n, m->ins + b, tail * sizeof *m->ins);
-    memcpy(m->ins + a, xs, n * sizeof *m->ins); m->nins = a + n + tail;
+    if (tail) memmove(m->ins + a + n, m->ins + b, tail * sizeof *m->ins);   /* (m->ins and xs may be NULL with nothing to move) */
+    if (n) memcpy(m->ins + a, xs, n * sizeof *m->ins);
+    m->nins = a + n + tail;
 }
 static void ins_set(M *m, Ins *const *xs, size_t n) { ins_replace(m, 0, m->nins, xs, n); }
 
@@ -296,7 +298,7 @@ static void deco_set(M *m, uint32_t id, uint32_t deco, const uint32_t *ops, size
 {
     deco_touch(m, id);
     if (m->ndw + n > m->capdw) { m->capdw = (m->capdw + n) * 2 + 256; m->dwords = xrealloc(m, m->dwords, m->capdw * 4); }
-    uint32_t off = (uint32_t)m->ndw; memcpy(m->dwords + off, ops, n * 4); m->ndw += n;
+    uint32_t off = (uint32_t)m->ndw; if (n) memcpy(m->dwords + off, ops, n * 4); m->ndw += n;
     DecoEnt *e = deco_find(m, id, deco);
     if (e) { e->ops = off; e->nops = (uint32_t)n; return; }
     if (m->ndent + 1 >= m->capdent) { m->capdent = m->capdent * 2 + 256; m->dent = xrealloc(m, m->dent, m->capdent * sizeof *m->dent); }
@@ -391,7 +393,7 @@ static uint32_t add_type(M *m, uint32_t op, const uint32_t *ops, size_t n)
     for (size_t i = 0; i < n; i++) if (ops[i] == NONE) FAIL(m);   /* (a None operand: the Python's module would not serialise) */
     uint32_t i = find_type(m, op, ops, n);
     if (i != NONE) return i;
-    i = new_id(m); Ins *x = ins_new(m, 2 + n); x->w[0] = (uint32_t)(2 + n) << 16 | op; x->w[1] = i; memcpy(x->w + 2, ops, n * 4);
+    i = new_id(m); Ins *x = ins_new(m, 2 + n); x->w[0] = (uint32_t)(2 + n) << 16 | op; x->w[1] = i; if (n) memcpy(x->w + 2, ops, n * 4);   /* (OpTypeBool: ops NULL) */
     insert_decl(m, x); set_type(m, i, x);
     return i;
 }

@@ -20,7 +20,7 @@ intermission88	In the game	The overlay	A live frame-time graph, 1% low and chip 
 intermission88	Games		Kirby's frame stalls through texture placement, Mario Kart 8 Deluxe packs with update 4.0.1, Tomodachi Life on the AYN Thor, Digimon Story Time Stranger's errors and Tetris Effect's launch crash.	#40, #86, #114
 intermission88	Games		EA SPORTS FC 27's black pictures and its update at 60 fps, Frostbite games no longer held at 30 Hz, Minecraft Dungeons II's GPU hang at the boat, and AO Tennis 2's white crowd.	#2402, #2447, #2448, #2451, #2466
 intermission88	Graphics		Kirby and the Forgotten Land's trees and star door frames: a vertex input no attribute feeds reads (0, 0, 0, 1).	#1702
-davdxpx	Role		Co-maintainer & release manager	
+davdxpx	Role		Co-Lead & Chief Architect	
 davdxpx	App	Peanuts Local	Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step. Just press Play, then make or join a room in the game, for every game Home shows.	#1221 to #1226, #1483, #1505, #1663, #2173
 davdxpx	App	Peanuts Online	Online play on Nextendo Network with each user's own account. The game page and the quick menu's Online card say whether and as whom a game plays online, and your Nextendo friends, play history and what friends see are in the app. Mario Kart 8 Deluxe is the first game. The Nextendo provider is switched off for now, since Nextendo has shut down its servers, and its code stays.	#2267, #2269 to #2276
 davdxpx	App	Controllers	Each controller drawn as it really looks and live, every controller in one place with Test every button, and a Players window: the handheld is player 1, and a friend joins with L and R.	#2015, #2043, #2044
@@ -85,6 +85,10 @@ davdxpx	Games		A fix for Hades on Android 15 and later, for Super Smash Bros. Ul
 davdxpx	Mods	Get mods	The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab.	#2099
 davdxpx	App		Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, a floating stick that starts under the thumb, a cross D-pad and each button's own opacity and color, Home's buttons as one compact bar, and an icon for every new row.	#2527, #2534, #2567, #2568, #2700, #2702
 davdxpx	Builds		The 0.2.1 fixes: a card that no longer asks to build again after a good build, a game with a second program made into one .nup, mods that reach the game, Luigi's Mansion 3 and Tears of the Kingdom with their settings of 0.1.11 again, Monster Hunter Rise at the merchant, run logs with only what the player changed, What's new only while a newer build kit waits, Settings' sidebar at full height on a wide screen, and touch on MediaTek phones.	#2655 to #2659, #2661, #2664, #2669, #2673, #2678, #2681, #2684, #2717, #2719, #2803
+davdxpx	Builds	.pnk build kits and pnk-crates	Single-file .pnk build kit format with manifest, digests, Ed25519 trust, delegation, and revocation verification, and feed verification in the shared GPL-3.0 pnk-crates library, integrated into every APK with the import screen.	#3458 to #3461, #3595
+davdxpx	Builds	peanuts-kits	Signed kit catalog repository with CI validation, rolling release pipeline, game profiles, kit updates, kit-in-progress tracking, and the searchable supported games list.	
+davdxpx	Tools	Peanuts Native Builder	Official desktop builder app for Windows and Linux that builds games on a computer and copies them over USB.	
+davdxpx	Mods	Mistel (.mncf)	The .mncf cheat format library with the Mistel contributors (MIT).	
 tapionallanaire	Role		Core team & backend developer	
 tapionallanaire	Import	Load NSP and XCI directly	Uncompressed files build and play in place, without a second copy.	#1183
 tapionallanaire	Graphics	Guest Vulkan	The presentation path for games that bring their own Vulkan renderer.	#996
@@ -136,6 +140,10 @@ thehobbit85	Builds		Hades and the other games without shader_groups build again,
 thehobbit85	Import		A file that is no dump names itself on the card, a dump whose last entry only looks cut off imports, a meta NCA that does not read says why, and Display Fill follows the build of the card you opened. The importer's check reads only inside the block.	#1319, #1561, #1563, #1928, #1935
 thehobbit85	Builds		Load NSP / XCI directly reads an archive's slices instead of copying it for each job (Super Smash Bros. Ultimate), and a guest Vulkan game's other version stops before the rewrite, with its own card (Hades).	#1929, #2294
 thehobbit85	Host		A start no longer hangs on the log lock (PICROSS S), mod ports on games played from their NSP or XCI files, and the Unreal heap's lock.	#2399, #1562, #2295
+thehobbit85	Speed		Long sessions keep their speed: a texture set up again leaves the list of known textures.	#3689
+thehobbit85	Builds		A build that lost a file is made again, and a base game without files imports with the update that carries them (Batman).	#2925, #3695
+thehobbit85	Controls		The phone's gyroscope works after deep sleep.	#3325
+thehobbit85	Graphics		The Binding of Isaac's ending movies no longer close the game, and shaders for Adreno 650.	#3205, #3690
 zelkibuilds	Tools		The importer and large .nup files on macOS.	#549, #1053
 zelkibuilds	Speed		A game's own default frame rate at its start.	#1052
 zelkibuilds	Host		Saving no longer hangs in Breath of the Wild, Super Mario Odyssey and Super Mario 3D World, multisample depth resolves and image-store passes draw right, the frame step's state page sits where it fits, and file reads keep retrying while they make progress.	#299, #1361 to #1364, #1449
@@ -147,6 +155,7 @@ Alliance-Sky	Builds		Unreal IoStore shader libraries streamed to disk, and shade
 Alliance-Sky	Controls		The inline keyboard takes UTF-8 text.	#2383
 Alliance-Sky	Builds		Shader results streamed to disk while a big game's shaders are found, so Batman: Arkham Asylum and Unity games no longer run out of memory, and fewer workers after a memory abort.	#2598, #2616, #2622, #2633
 Alliance-Sky	Speed		OCTOPATH TRAVELER's party followers without 30 Hz jitter above 30 fps.	#1219
+Alliance-Sky	Graphics		Kingdom Hearts and other games with their own Vulkan start with Turnip on newer Android versions.	#3839
 buinghia98	App		Restart options as one choice, the log panel after the first frame, and caps without a variant.	#859
 buinghia98	Tools		MVGL archives with 24-byte entries.	#751
 buinghia98	Host		No crash on a NULL sync object (Mario + Rabbids Sparks of Hope), refused address regions in the log, and draws per shader pair in the bind log.	#724, #1289
@@ -166,6 +175,9 @@ Filip722	Graphics		Pokémon Sword's opening crowd at 60 fps, and compressed rend
 Filip722	Host		RAM disks mount again after an unmount, so Paper Mario: The Thousand-Year Door goes on past the Glitz Pit.	#1871
 Filip722	Speed		No submit scans before a list records a fence, no mesh shader keys formatted with the filter off, and frame generation that no longer waits forever after a rejected frame.	#1593, #2963, #2965
 Filip722	Builds		Early Unreal version 8 paks, Telltale shader archives, modules in LZ4 containers (Super Mario Sunshine), Unreal shared shader paks only through their decoder (Pikmin 4), Breath of the Wild's clip depth, and Minecraft: Story Mode's thread stacks.	#1395, #1397, #2867, #2113, #1990, #1398
+Filip722	Builds		Prepare from very large games needs less memory, updates that take all their files from the base game import, and a .nup with several programs keeps each in its own folder.	#3359, #3566, #3585
+Filip722	Graphics		Shader preparation stops before the memory runs out and keeps its progress, textures survive a reused pool (Breath of the Wild's movie), and a present that fails keeps its place.	#2955, #2967, #3519, #3533, #3590, #3660
+Filip722	Games		WarioWare: Move It!'s HOME button protection per controller, and late movie pictures (Gabby's Dollhouse).	#3008, #3583
 ddagent	Graphics		Virtual-pool buffers across the GPU and CPU paths.	#883
 ddagent	Host		The two-part gesture call.	#912
 ddagent	Games		Mega Man Star Force Legacy Collection's launch crash in 0.1.10.	#1527
@@ -214,6 +226,9 @@ ltkien0105	Graphics		Shader keys of copied programs and blending that keeps no N
 ltkien0105	Tools		peanuts-packer.ps1 hands a whole word to the tool.	#1633
 ltkien0105	Games		Ori and the Will of the Wisps starts on Qualcomm's driver and no longer crashes at the start, with a host lock a game's own code lacks.	#1212, #1213
 ltkien0105	Graphics		Compute shaders that pin a subgroup size no longer crash Qualcomm's driver.	#2705
+ltkien0105	Controls	Hold, turbo and macros	A button can stay pressed, repeat or play a macro, for a controller and for the on-screen one.	#3543
+ltkien0105	Controls		The right stick inverted, a cross D-pad with its own sizes, and a vibration of your own for the on-screen buttons.	#3541, #3636, #3680
+ltkien0105	Controls		Wired Xbox 360 controllers that Android does not see as one, over USB with rumble.	#3658
 trefeon	Import		Shaders in a game's DLC.	#1032
 trefeon	Graphics		The vertex input retype skips literal SPIR-V operands (Mario Kart 8 Deluxe and Super Mario Odyssey shaders).	#2229
 arlomonroe	Tools		The Mac host builds and boots again.	#1278
@@ -261,6 +276,7 @@ SeverusQT	Project		Tests that pass on Linux and Windows, and the FAQ's answer fo
 SeverusQT	Builds		A Frostbite game whose tables do not fit its files ends as a damaged game file (EA SPORTS FC 27), and the FAQ's answer for a GPU driver built for a newer Android.	#2631, #2639, #2856
 mooneyes299	App		Kingdom Hearts HD 1.5+2.5 ReMIX on the phone: a card for each game of a .nup of several games, and the phone builds a collection's games from a .nup or from its NSP.	#2626, #2683
 JohnnyM93	Speed		A refresh rate the game's frame rate divides evenly, whole frame steps that keep the game clock at real time, sound that follows the frame step (Super Mario Bros. Wonder), and less replay work: the completion thread, the upload query, the mesh look-ahead and shader-code pool lookups only when they are needed.	#1553, #2741, #3223, #1600, #1616, #1617
+JohnnyM93	Saves		A storage read error no longer drops good save files.	#3410
 CerberusRev	Graphics		Linear NVN texture rows written on Android (Tsukihime's black movies).	#1433
 blocker-3	Sound		Opus voices and music no longer quiet and muffled (Minecraft Dungeons).	#2144
 blocker-3	Graphics		A block-compressed texture read back decoded (FINAL FANTASY VI's world map on the second screen).	#1641
@@ -268,3 +284,15 @@ EctoInkDev	Builds		MT Framework ARC version 9 and headed SPK records (Resident E
 tronzop	Graphics		Texture upload parts claimed against the active batch, a race in parallel uploads.	#2282
 AlexanderOttenhoff	Saves		Saves on shared storage copy only what changed.	#3194
 GeigeeTech	Builds		Zstd blocks in Unreal paks (BRAVELY DEFAULT II).	#2858
+vfvx001	Graphics		ZeroFG as a second frame generator, so frame generation runs without a Lossless.dll.	#3048
+SennNova	App		Focus rings, readable text on glass, Home and the in-game menu with a controller, and pages without leftover animations.	#3208, #3209
+SennNova	Controls		The list of controllers is read without holding up the screen.	#3261
+SennNova	Graphics		A switch between docked and handheld no longer leaves a black screen in games that wait for the event.	#3106
+marcinsz89	Builds		Games from `.pnk` build kits get their recommended settings, and the kits are checked against the right tables.	#3657, #3799
+albiethegit	Mods		A files mod can be sent to one of the game's DLC.	#3001
+UrDone4	App		A picked save folder works for a game of a collection.	#3775
+NumenoreanJedi	App		The warning for an untested version can stay away for one game version.	#3347
+aidencantcode	Speed		Long sessions keep their speed in Tears of the Kingdom: a full shader table ends its search at once.	#3229
+mintysheep	Host		Disgaea 4 Complete+ no longer closes at its first sound.	#3808
+mushishixian	Host		Atelier Ayesha DX starts: the played samples of an audio output, and a program's arguments.	#2843, #2845
+gabrie	App		Companions fill the whole second display.	#3038

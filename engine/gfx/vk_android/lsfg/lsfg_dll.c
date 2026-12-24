@@ -175,15 +175,6 @@ int lsfg_dll_load(const char *path, lsfg_modules *out) {
     return r;
 }
 
-int lsfg_dll_validate(const char *path) {
-    uint8_t *b; size_t n; int r = read_file(path, &b, &n);
-    if (r) return r;
-    img_t im = {b, n}; static res_t res[4096]; int nres;
-    r = parse(&im, res, &nres);
-    free(b);
-    return r;
-}
-
 void lsfg_modules_free(lsfg_modules *m) { for (int i = 0; i < m->n; i++) free(m->m[i].words); memset(m, 0, sizeof *m); }
 
 const lsfg_module *lsfg_module_get(const lsfg_modules *m, uint32_t id) { for (int i = 0; i < m->n; i++) if (m->m[i].id == id) return &m->m[i]; return NULL; }

@@ -205,6 +205,14 @@ class Refused(Base):
     def test_wrong_program_id(self): self.refused(build('dlc', DLC, 0, DLCT, wrong_id=True), 'program ID')
     def test_not_pfs0(self): self.refused(bytes(0x400), 'PFS0')
     def test_truncated(self): self.refused(build('game', TID, 0, GAME0)[:200], 'outside|cut off|missing')
+    def test_dot_names(self):
+        for name in ('.', '..'):
+            with self.subTest(name): self.refused(build('game', TID, 0, GAME0, extra=[(name, b'1')]), 'a bad or repeated file name')
+    def test_romfs_name_not_utf8(self):   # a RomFS file or folder name whose bytes are not UTF-8: the reader's Error, not a UnicodeDecodeError
+        good = build('game', TID, 0, GAME0)
+        for name, old in (('file', b'z.txt'), ('folder', b'deep')):
+            raw = bytearray(good); at = raw.index(old); raw[at] = 0xff
+            with self.subTest(name): self.refused(bytes(raw), 'not UTF-8', verify=False)
 
 
 class Extract(Base):

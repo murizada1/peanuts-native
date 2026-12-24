@@ -233,7 +233,7 @@ double gpb_presented_time(uint64_t n);
    // Actual presentation time (seconds) of the n-th present (counted from 1); 0 = not ready, −1 = dropped
 // Texture release (at Finalize)
 void gpb_tex_init(const tex_t *t);      // TextureInitialize: the serial belongs to a live texture object until gpb_tex_release
-void gpb_tex_release(tex_t *t);
+int gpb_tex_release(tex_t *t);         // 1: the serial has ended; 0: t is a copy of its texture object, which still holds it
 void gpb_pkg_stats(uint64_t *uploads, uint64_t *reuploads);
 unsigned gpb_cpu_tex_count(void);   // live textures the CPU writes (retired snapshots are excluded)
 uint64_t gpb_upload_ns_take(void);   // Take and zero: time spent uploading packaged textures on the submit thread since last time   // DM_NVN_DIRTYCHECK diagnostic: number of missed detections   // Packaged textures: number of first uploads, number of re-uploads due to pool content changes

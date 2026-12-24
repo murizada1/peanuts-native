@@ -53,41 +53,13 @@ import java.util.concurrent.Executors;
  * the phone sets once warm, while the thermal status still reads 1: that reads red. The 2.50 GHz cap (69 %) the phone keeps even when cool reads yellow.
  */
 final class Overlay {
-    /** The items: the Prefs key and the switch's label */
-    static final String[][] ITEMS = {
-            {"fps", "Frame rate and frame time"},
-            {"throttle", "Throttle dot (green / yellow / red)"},
-            {"gpu", "GPU load, clock and time a frame"},
-            {"cpu", "CPU clock caps"},
-            {"battery", "Battery temperature and level"},
-            {"soc", "SoC temperature (hottest CPU / GPU zone)"},   // SoC temperature (dev.peanuts.overlay.SocTemp)
-            {"graph", "Frame time graph and 1% low"},   // frame time table (dev.peanuts.overlay.Hud)
-            {"driver", "GPU driver"},   // frame time table (Hud)
-            {"tag", "Build tag"},
-            {"memory", "Memory: the game's and the phone's"},
-            {"power", "Power draw (W)"},   // the table's power row (dev.peanuts.overlay.Hud)
-    };
-
-    /** The master switch and, below it, one switch per item (main screen dialog, in-game settings) */
+    /** The master switch (Settings' Overlay sheet); the rest of the sheet is dev.peanuts.overlay.HudSettings.rows */
     static void rows(Context c, LinearLayout box, String masterNote) {
         CheckBox master = new CheckBox(c);
         master.setText("Show the overlay over the game" + (masterNote != null ? masterNote : ""));
         master.setChecked(Prefs.overlay(c));
+        master.setOnCheckedChangeListener((v, on) -> Prefs.overlay(c, on));
         box.addView(master);
-        List<CheckBox> items = new ArrayList<>();
-        int indent = Math.round(24 * c.getResources().getDisplayMetrics().density);
-        for (String[] it : ITEMS) {
-            CheckBox b = new CheckBox(c);
-            b.setText(it[1]);
-            b.setChecked(Prefs.overlayItem(c, it[0]));
-            b.setEnabled(master.isChecked());
-            b.setOnCheckedChangeListener((v, on) -> Prefs.overlayItem(c, it[0], on));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = indent;
-            box.addView(b, lp);
-            items.add(b);
-        }
-        master.setOnCheckedChangeListener((v, on) -> { Prefs.overlay(c, on); for (CheckBox b : items) b.setEnabled(on); });
     }
 
     // ---- Readings ----
@@ -205,14 +177,15 @@ final class Overlay {
     CharSequence tick() {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
-                cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
+                cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = dev.peanuts.overlay.Hud.wants(ctx, "memory", "gamemem", "ram");
         boolean soc = Prefs.overlayItem(ctx, "soc");   // SoC temperature (SocTemp)
         if (!fps && !dot && !gpu && !cpu && !bat && !mem && !soc && !dev.peanuts.overlay.Hud.extra(ctx)) return null;   // && !soc (SocTemp), graph / driver items (Hud)
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
-        if (bat) readBattery();
-        boolean fresh = (fps || gpu) && Native.fps(rate);
+        boolean classic = dev.peanuts.overlay.Hud.classic(ctx);
+        if (bat || !classic) readBattery();   // Pill and Table warn about a hot battery even with its row off
+        boolean fresh = (fps || gpu || dev.peanuts.overlay.Hud.wants(ctx, "frame", "fg")) && Native.fps(rate);
 
         // One short item a line, so that the block fits in the black bar right of the game's 16:9 picture on a wide phone and stays off the game's own HUD
         SpannableStringBuilder s = new SpannableStringBuilder();
@@ -228,9 +201,11 @@ final class Overlay {
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
-        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, "LSFG");
-        if (fps && rate[3] < 0) line(s, "no LSFG");
-        if (gpu && dev.peanuts.overlay.Hud.classic(ctx)) {   // GPU load % and clock (Hud.gpuText)
+        String gen = fresh && (rate[3] == 1 || rate[3] == 2) ? FrameGenChoice.running(Native.frameGenBackend()) : null;   // the generator running (ZeroFG, LSFG), null: none named
+        dev.peanuts.overlay.Hud.generator(gen);   // the table's FG row and the pill's rate name it too
+        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, gen != null ? gen : "FG");
+        if (fps && rate[3] < 0) line(s, "no FG");   // the one chosen could not run (the in-game panel's "Now:" line says why)
+        if (gpu && classic) {   // GPU load % and clock (Hud.gpuText)
             String gpuVal = dev.peanuts.overlay.Hud.gpuText(rate[5], fresh);
             if (!gpuVal.isEmpty()) line(s, "GPU " + gpuVal);
         } else if (gpu && fresh && rate[5] >= 0) {
@@ -239,11 +214,11 @@ final class Overlay {
         if (cpu) caps(s);
         if (soc) dev.peanuts.overlay.SocTemp.append(s);   // SoC temperature line (SocTemp)
         if (bat && batLevel >= 0) {
-            float w = Prefs.overlayItem(ctx, "power") && dev.peanuts.overlay.Hud.classic(ctx) ? dev.peanuts.overlay.Hud.power(ctx, charging) : Float.NaN;   // one power reading (Hud.power)
+            float w = Prefs.overlayItem(ctx, "power") && classic ? dev.peanuts.overlay.Hud.power(ctx, charging) : Float.NaN;   // one power reading (Hud.power)
             line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%")
                     + dev.peanuts.overlay.FrameStats.powerText(w, charging));
         }
-        if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
+        if (Prefs.overlayItem(ctx, "memory") && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
             line(s, MemText.app(rss));
             line(s, MemText.system(memTotal, memAvail));
             if (memLow) {

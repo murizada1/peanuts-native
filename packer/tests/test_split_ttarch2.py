@@ -7,7 +7,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from packer.tests.test_split_gzip import fz, ss
+from test_split_gzip import fz, ss
 
 
 def headerless_cs():

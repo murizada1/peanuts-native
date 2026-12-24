@@ -1,6 +1,7 @@
 """issue #120: packer/rewrite_wait.py, where the split waits for the rewrite beside it before the game's own decoder needs the rewritten
 modules: no wait without PN_REWRITE_BESIDE_DONE, a wait until the app writes the rewrite's exit code there, and a stop naming the rewrite when it failed."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import rewrite_wait  # noqa: E402
 class Wait(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='rewrite_wait_'))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.done = self.tmp / 'rewrite-beside.done'
         self.old = os.environ.get('PN_REWRITE_BESIDE_DONE')
 

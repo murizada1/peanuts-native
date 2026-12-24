@@ -76,8 +76,8 @@ static void anti_deadzone(float *l, float *r) {
 static void publish_pad(int p) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry; float al, ar;
     anti_deadzone(&al, &ar);
-    nxin_sticks k = {{deadzone(), deadzone()}, {al, ar}, {NXIN_RANGE, NXIN_RANGE}};
     int i = setup_of_owner(g_slots.owner[p]);
+    nxin_sticks k = {{deadzone(), deadzone()}, {al, ar}, {NXIN_RANGE, NXIN_RANGE}, i >= 0 ? g_setup[i].sticks.invert : 0};
     for (int s = 0; i >= 0 && s < 2; s++) {   // the controller's own sticks
         if (g_setup[i].sticks.dz[s] >= 0) k.dz[s] = g_setup[i].sticks.dz[s];
         if (g_setup[i].sticks.range[s] > 0) k.range[s] = g_setup[i].sticks.range[s];
@@ -248,7 +248,8 @@ bool nxhost_input_axes(int device, const int *axes, const float *values, int n) 
 }
 bool nxhost_input_axis(int device, int axis, float value) { return nxhost_input_axes(device, &axis, &value, 1); }
 void nxhost_input_deadzone(float dz) { pthread_mutex_lock(&g_mu); g_dz = dz < 0 ? 0 : dz > 0.9f ? 0.9f : dz; pthread_mutex_unlock(&g_mu); }
-void nxhost_input_device_setup(int device, const char *map, float dz_left, float dz_right, float range_left, float range_right) {
+static const char *inverted(int bits) { static const char *const s[4] = {"", ", right stick inverted left / right", ", right stick inverted up / down", ", right stick inverted both ways"}; return s[bits & 3]; }
+void nxhost_input_device_setup(int device, const char *map, float dz_left, float dz_right, float range_left, float range_right, int invert_right) {
     pthread_mutex_lock(&g_mu);
     int i = setup_of(device);
     for (int j = 0; i < 0 && j < 32; j++) if (!g_setup[j].used) i = j;
@@ -258,13 +259,14 @@ void nxhost_input_device_setup(int device, const char *map, float dz_left, float
     g_setup[i].used = 1; g_setup[i].device = device;
     g_setup[i].map_on = map && *map && nxin_map_parse(&own, map, bad, sizeof bad) > 0;
     if (g_setup[i].map_on) nxin_map_over(&g_setup[i].map, pad_map(), &own);   // over DM_PAD_MAP: a button the controller's map does not name keeps the game's mapping
-    g_setup[i].sticks = (nxin_sticks){{dz_left, dz_right}, {0, 0}, {range_left, range_right}};
+    g_setup[i].sticks = (nxin_sticks){{dz_left, dz_right}, {0, 0}, {range_left, range_right}, invert_right};
     int p = pad_slot_of(&g_slots, owner(device));
     if (p >= 0) { g_pad[p].map = map_for(owner(device)); publish_pad(p); }   // at once on its player
     int map_on = g_setup[i].map_on;   // read under the lock: another call may reuse the slot once it is let go
     pthread_mutex_unlock(&g_mu);
-    LOG("input: device %d's own setup: %s%s, dead zones %.2f and %.2f, range %.2f and %.2f%s", device, map_on ? "button map " : "the default buttons",
-        map_on ? map : "", dz_left, dz_right, range_left, range_right, p >= 0 ? ", on its player now" : "");
+    LOG("input: device %d's own setup: %s%s, dead zones %.2f and %.2f, range %.2f and %.2f%s%s", device, map_on ? "button map " : "the default buttons",
+        map_on ? map : "", dz_left, dz_right, range_left, range_right,
+        inverted(invert_right), p >= 0 ? ", on its player now" : "");
     if (*bad) LOG("[RED] input: device %d's button map: \"%s\" is not <Android button>=<Switch button>: left out", device, bad);
 }
 
@@ -279,14 +281,15 @@ void nxhost_input_env_changed(void) { pthread_mutex_lock(&g_mu); g_env_ready = 1
 static void log_said(void) {   // under g_mu
     static const char *const how[3] = {"finger point", "contact area", "both"};
     const nxin_touch *t = &g_touch;
-    if (!g_feel_said) LOG("input: on-screen controls feel: two buttons at once %d %%, D-pad diagonals %d %%, D-pad slide %s, %s, contact size %d %%",
-                          t->pair, t->diagonal, t->dpad_slide ? "on" : "off", how[t->method], t->contact);
+    if (!g_feel_said) LOG("input: on-screen controls feel: two buttons at once %d %%, D-pad diagonals %d %%, D-pad slide %s, %s, contact size %d %%%s",
+                          t->pair, t->diagonal, t->dpad_slide ? "on" : "off", how[t->method], t->contact, inverted(t->invert));
     g_feel_said = 1;
     if (g_layout_said || !touch_log()) return;
     g_layout_said = 1;
     for (int i = 0; i < t->n; i++) {   // centres in the view (0..1), radius in view heights
         const nxhost_touch_control *k = &t->c[i];
         LOG("input: on-screen control %d: %s %#llx at %.4f %.4f radius %.4f", i, k->kind == NXT_STICK ? "stick" : k->kind == NXT_DPAD ? "D-pad" : "button", (unsigned long long)k->buttons, k->x, k->y, k->r);
+        if (t->wide[i] > 0) LOG("input: on-screen control %d: reaches %.2f across, %.2f up and down, centre %s", i, t->wide[i], t->tall[i], t->centre[i] ? "presses" : "dead");
     }
 }
 static void log_hold(void) {   // under g_mu
@@ -317,6 +320,11 @@ void nxhost_touch_tune(int pair, int diagonal, bool dpad_slide, int method, int 
     if (memcmp(was, now, sizeof was)) g_feel_said = 0;
     pthread_mutex_unlock(&g_mu);
 }
+void nxhost_touch_invert(int invert_right) {
+    pthread_mutex_lock(&g_mu); touch_once();
+    if (g_touch.invert != (invert_right & 3)) { g_touch.invert = invert_right & 3; g_feel_said = 0; publish_touch_pad(); }
+    pthread_mutex_unlock(&g_mu);
+}
 void nxhost_touch_layout(float vw, float vh, float px, float py, float pw, float ph) {
     pthread_mutex_lock(&g_mu); touch_once();
     if (vw > 0 && vh > 0) { g_touch.sw = vw; g_touch.sh = vh; }
@@ -341,6 +349,13 @@ int nxhost_touch_controls_set(const nxhost_touch_control *c, int n) {
     pthread_mutex_unlock(&g_mu);
     LOG("input: on-screen controls: %d, %s layout", kept, c && n > 0 ? "the launcher's" : "the default");
     return kept;
+}
+bool nxhost_touch_dpad_shape(int i, float wide, float tall, bool centre) {
+    pthread_mutex_lock(&g_mu); touch_once();
+    int ok = nxin_touch_dpad_shape(&g_touch, i, wide, tall, centre);
+    g_layout_said = 0;
+    pthread_mutex_unlock(&g_mu);
+    return ok != 0;
 }
 int nxhost_touch_controls(nxhost_touch_control *out, int max) {
     pthread_mutex_lock(&g_mu); touch_once();
@@ -548,6 +563,7 @@ static void *motion_thread(void *arg) {
     float a[3] = {0, 0, 9.80665f}; int have_a = 0;
     // the gyroscope's delivery, logged every 10 s: how many samples, their spacing by the sensor's clock, and how long after its measurement a sample got here (10 s after the start, then every minute)
     struct { uint64_t t0, last, n, late_max, gap_max, late_sum, every; } ms = {.every = 10000000000ull};   // the first line after 10 s, then one a minute
+    nxin_sensor_skew skew = {0}; int64_t skew_add = 0; int skew_logs = 0;   // the gyroscope's clock behind the host's (nxin_sensor_skew_feed)
     while (atomic_load(&g_mo_run)) {
         ALooper_pollOnce(200, NULL, NULL, NULL);
         ASensorEvent ev[32]; ssize_t n;
@@ -556,6 +572,18 @@ static void *motion_thread(void *arg) {
           // spacing: stamped on arrival, events read together were turning counted as none
           struct timespec bt; clock_gettime(CLOCK_BOOTTIME, &bt);
           uint64_t now = now_ns(); int64_t off = (int64_t)now - ((int64_t)bt.tv_sec * 1000000000ll + bt.tv_nsec);
+          // The sensor's clock behind CLOCK_BOOTTIME (after deep sleep, GitHub issue #3256): the read's gyroscope samples move later by what their clock lags beyond delivery
+          int64_t newest = INT64_MIN;
+          for (ssize_t i = 0; i < n; i++) if (ev[i].type == ASENSOR_TYPE_GYROSCOPE && ev[i].timestamp + off > newest) newest = ev[i].timestamp + off;
+          if (newest != INT64_MIN) {
+              int64_t was = skew_add; skew_add = nxin_sensor_skew_feed(&skew, now, (int64_t)now - newest);
+              if ((skew_add > 0) != (was > 0) && skew_logs < 20) {
+                  skew_logs++;
+                  if (skew_add > 0) LOG("input: phone gyroscope: its samples are stamped %.0f ms behind the host clock (the sensor's clock fell behind, as across a deep sleep): their times move %.0f ms later, their spacing kept",
+                                        (double)((int64_t)now - newest) / 1e6, (double)skew_add / 1e6);
+                  else LOG("input: phone gyroscope: its sensor's clock has caught up with the host clock: the samples' own times again");
+              }
+          }
           for (ssize_t i = 0; i < n; i++) {
             if (ev[i].type == ASENSOR_TYPE_ACCELEROMETER) {
                 memcpy(a, ev[i].acceleration.v, sizeof a); have_a = 1;
@@ -567,7 +595,7 @@ static void *motion_thread(void *arg) {
             } else if (ev[i].type == ASENSOR_TYPE_GYROSCOPE && have_a) {
                 float acc_s[3], rot_s[3];
                 nxin_motion_to_switch(atomic_load(&g_rotation), a, ev[i].vector.v, acc_s, rot_s);
-                int64_t ts = ev[i].timestamp + off; uint64_t t = ts > 0 && (uint64_t)ts < now ? (uint64_t)ts : now;   // the sample's own time, never in the future
+                int64_t ts = ev[i].timestamp + off + skew_add; uint64_t t = ts > 0 && (uint64_t)ts < now ? (uint64_t)ts : now;   // the sample's own time, never in the future
                 dm_motion_set_switch_at(0, acc_s, rot_s, t);
                 if (!ms.t0) ms.t0 = now;
                 if (ms.last && t > ms.last && t - ms.last > ms.gap_max) ms.gap_max = t - ms.last;

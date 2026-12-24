@@ -66,6 +66,11 @@ public final class SmoothJvmTest {
         eq("Now: could not start. Share log has the details.", PlayerWords.frameGen("-1 the frame generation chain could not be made (see the [RED] lines)"));
         eq("Now: not in this version of the app.", PlayerWords.frameGen("-1 not in this build (built without NX_LSFG)"));
         eq("Now: not in this version of the app.", PlayerWords.frameGen("-2 not in this host"));
+        // two generators (vka_framegen.c load): ZeroFG's reasons, a generator chosen that the build lacks, and auto with neither able to run (ZeroFG's reason counts)
+        eq("Now: this phone's GPU cannot run it.", PlayerWords.frameGen("-1 the GPU lacks synchronization2 (ZeroFG)"));
+        eq("Now: not in this version of the app.", PlayerWords.frameGen("-1 DM_FG_BACKEND=zerofg: not in this build"));
+        eq("Now: this phone's GPU cannot run it.", PlayerWords.frameGen("-1 lsfg: no Lossless.dll (the launcher looks in Documents/Emulation/bios, Switch2 and the app's files; or pick it in the launcher); zerofg: the GPU lacks Vulkan 1.3 (ZeroFG)"));
+        eq("Now: could not start. Share log has the details.", PlayerWords.frameGen("-1 lsfg: /storage/emulated/0/Lossless.dll: bad header; zerofg: something new"));
         eq(null, PlayerWords.frameGen("3 something new"));   // a state it does not know: the menu keeps its own line
         eq(null, PlayerWords.frameGen(null));
 

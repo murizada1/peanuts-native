@@ -26,8 +26,10 @@ import java.util.Map;
 
 import dev.peanuts.touch.Colors;
 import dev.peanuts.touch.ControllerSettings;
+import dev.peanuts.touch.PressFeel;
 import dev.peanuts.touch.ControlsDoc;
 import dev.peanuts.touch.GameLayouts;
+import dev.peanuts.touch.KitLayouts;
 import dev.peanuts.touch.Pnc;
 import dev.peanuts.touch.SkinZip;
 import dev.peanuts.ui.Icons;
@@ -40,7 +42,7 @@ import dev.peanuts.ui.PUi;
  * editor's Snap to grid and Grid size. Share: Export and Import of the layout for all games (a .pnc file, or a RetroArch overlay). Show: Auto / On / Off and
  * the show / hide button. Look: Size, Opacity, Fit to screen, Spacing and offset (for landscape and portrait), Colors (TouchColors) and Skin (TouchSkins). Feel: Vibrate on
  * press, the sticks. Every row is kept at once in the touch_controls prefs, for every game (commit: a game's process reads them); the defaults are
- * ControllerSettings'. The in-game quick menu keeps Show, Opacity, Size and Edit layout (TouchControls.controlRows).
+ * ControllerSettings'. The in-game quick menu keeps Show, Opacity, Size and Edit layout (SidePanel.controls).
  */
 public final class TouchPage extends Activity {
     private static final int SLIDER_STEP = 5;
@@ -50,7 +52,7 @@ public final class TouchPage extends Activity {
             {"Offset across", "Left", "Right"}, {"Offset up and down", "Up", "Down"}};
 
     private TouchControls preview;
-    private PUi.Setting shownRow, gamesRow, colorsRow, skinRow;
+    private PUi.Setting shownRow, gamesRow, colorsRow, skinRow, feelRow;
     private String titleId;   // one game's page (its game page's Controls): its own settings, else null for every game
     private final java.util.List<Runnable> sliders = new java.util.ArrayList<>();   // each slider reads its pref again (back on the page, after Import)
 
@@ -150,7 +152,7 @@ public final class TouchPage extends Activity {
         show.addView(button.view);
 
         LinearLayout look = card(content, "Look");
-        look.addView(slider("scale", "Size", "scale", ControllerSettings.SIZE, 60, 150));
+        look.addView(slider("scale", "Size", "scale", ControllerSettings.SIZE, ControllerSettings.SIZE_LO, ControllerSettings.SIZE_HI));
         look.addView(slider("layers", "Opacity", "opacity", ControllerSettings.OPACITY, 10, 100));
         look.addView(toggle("aspect", "Fit to screen", "Shrinks the controls on a short screen", "fit", ControllerSettings.FIT).view);
         if (titleId == null) {   // the spacing and the colours are for every game
@@ -163,9 +165,14 @@ public final class TouchPage extends Activity {
 
         LinearLayout feel = card(content, "Feel");
         feel.addView(toggle("haptics", "Vibrate on press", null, "haptics", ControllerSettings.HAPTICS).view);
+        feelRow = row("haptics", "Vibration", feelLabel(), v -> pressFeel()).chevron(this);
+        feel.addView(feelRow.view);
+        feel.addView(slider("haptics", "Vibration strength", PressFeel.STRENGTH, PressFeel.STRENGTH_DEFAULT, 10, 100));
         feel.addView(toggle("beside", "Touch beside the buttons", "Goes to the game's touch screen", "beside", ControllerSettings.BESIDE).view);
         feel.addView(stickRow(false));
         feel.addView(stickRow(true));
+        feel.addView(toggle("controller", "Invert right stick up / down", "Up looks down in games", "invert_y", ControllerSettings.INVERT).view);
+        feel.addView(toggle("controller", "Invert right stick left / right", "Left looks right in games", "invert_x", ControllerSettings.INVERT).view);
         feel.addView(slider("motion", "Swipe sensitivity", "swipe", ControllerSettings.SWIPE, 25, 300));
 
         if (titleId != null) {   // a game's page: its own settings go, every game's stay
@@ -207,6 +214,7 @@ public final class TouchPage extends Activity {
         if (gamesRow != null) gamesRow.value(gamesLabel(GameLayouts.games(prefs().getAll()).size()));   // a game may have made its own since
         if (colorsRow != null) colorsRow.value(Colors.name(TouchColors.look(this)));
         skinRow.value(TouchSkins.label(this, titleId));
+        feelRow.value(feelLabel());
         for (Runnable s : sliders) s.run();
     }
 
@@ -262,7 +270,7 @@ public final class TouchPage extends Activity {
 
     /** Reset the controls: the Look and Feel rows back to ControllerSettings' defaults (their prefs removed), the layout untouched; the page is built again to show them */
     private void resetSettings() {
-        SharedPreferences.Editor e = prefs().edit().remove("scale").remove("opacity").remove("fit").remove("haptics");
+        SharedPreferences.Editor e = prefs().edit().remove("scale").remove("opacity").remove("fit").remove("haptics").remove(PressFeel.FEEL).remove(PressFeel.STRENGTH).putBoolean("large_size", true);   // your own vibration stays
         for (String shift : ControllerSettings.SHIFTS) e.remove(ControllerSettings.shiftKey(shift, true)).remove(ControllerSettings.shiftKey(shift, false));
         e.commit();
         recreate();
@@ -367,6 +375,79 @@ public final class TouchPage extends Activity {
         return box;
     }
 
+    // ---- Vibration (PressFeel): the phone's key tap, a preset or your own; each choice plays at once ----
+    private String feelLabel() {
+        String f = PressFeel.preset(prefs().getString(r(PressFeel.FEEL), PressFeel.SYSTEM));
+        java.util.List<PressFeel.Step> steps = PressFeel.steps(f, ownSteps());
+        String s = PressFeel.CUSTOM.equals(f) ? "Your own: " + PressFeel.describe(steps) : PressFeel.name(f);
+        int way = PressHaptics.way(PressHaptics.vibrator(this), steps);
+        return way == PressHaptics.PREDEFINED ? s + ". This phone plays each step as its own tick, click, heavy click, thud or pop; Vibration strength does not change them"
+                : way == PressHaptics.PULSES ? s + ". This phone plays each step as a short pulse" : s;
+    }
+
+    private String ownSteps() { return prefs().getString(r(PressFeel.OWN), null); }
+
+    /** One press as it would feel now, with the Vibration strength set */
+    private void tryFeel(java.util.List<PressFeel.Step> steps) {
+        PressHaptics h = new PressHaptics(getWindow().getDecorView());
+        h.set(steps, prefs().getFloat(r(PressFeel.STRENGTH), PressFeel.STRENGTH_DEFAULT));
+        h.play();
+    }
+
+    private void pressFeel() {
+        new dev.peanuts.ui.Sheet(this).setTitle("Vibration")   // no message: a message hides the list
+                .setSingleChoiceItems(PressFeel.PRESET_NAMES, PressFeel.index(prefs().getString(r(PressFeel.FEEL), PressFeel.SYSTEM)), (d, k) -> {
+                    if (PressFeel.CUSTOM.equals(PressFeel.PRESETS[k])) { d.dismiss(); ownFeel(); return; }
+                    prefs().edit().putString(k(PressFeel.FEEL), PressFeel.PRESETS[k]).commit();
+                    tryFeel(PressFeel.steps(PressFeel.PRESETS[k], null));
+                    feelRow.value(feelLabel());
+                    preview.reload();
+                }).setPositiveButton("Done", null).show();
+    }
+
+    /** Your own: up to PressFeel.MAX_STEPS steps, each a kind, its strength and (after the first) the wait before it; Try it plays them, Save keeps them */
+    private void ownFeel() {
+        java.util.List<int[]> steps = new java.util.ArrayList<>();   // {kind, strength, wait}
+        for (PressFeel.Step s : PressFeel.steps(PressFeel.CUSTOM, ownSteps())) steps.add(new int[] {s.kind, s.strength, s.wait});
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(this);
+        java.util.function.Supplier<java.util.List<PressFeel.Step>> made = () -> {
+            java.util.List<PressFeel.Step> out = new java.util.ArrayList<>();
+            for (int[] s : steps) out.add(new PressFeel.Step(s[0], s[1], out.isEmpty() ? 0 : s[2]));
+            return out;
+        };
+        String[] strengths = new String[10], waits = new String[PressFeel.MAX_WAIT / 20 + 1];
+        for (int i = 0; i < strengths.length; i++) strengths[i] = (i + 1) * 10 + " %";
+        for (int i = 0; i < waits.length; i++) waits[i] = i * 20 + " ms";
+        Runnable[] build = new Runnable[1];
+        build[0] = () -> {
+            box.removeAllViews();
+            box.text("Up to " + PressFeel.MAX_STEPS + " steps, played one after the other on each press. Your phone's motor decides how each kind feels.");
+            for (int i = 0; i < steps.size(); i++) {
+                int[] s = steps.get(i);
+                int at = i;
+                box.group(dev.peanuts.ui.Sheet.heading(this, "Step " + (i + 1)));
+                PUi.Setting kind = row("haptics", "Kind", PressFeel.KIND_NAMES[s[0]], null);
+                kind.view.setOnClickListener(v -> new dev.peanuts.ui.Sheet(this).setTitle("Step " + (at + 1)).setSingleChoiceItems(PressFeel.KIND_NAMES, s[0], (d, w) -> {
+                    s[0] = w; kind.value(PressFeel.KIND_NAMES[w]); d.dismiss(); tryFeel(made.get());
+                }).setNegativeButton("Cancel", null).show());
+                box.row(kind.view);
+                box.under(dev.peanuts.ui.Sheet.slider(this, "Strength", strengths, Math.max(0, Math.min(9, Math.round(s[1] / 10f) - 1)), null, null, w -> s[1] = (w + 1) * 10));
+                if (i > 0) box.under(dev.peanuts.ui.Sheet.slider(this, "Wait before it", waits, Math.min(waits.length - 1, s[2] / 20), null, null, w -> s[2] = w * 20));
+                if (steps.size() > 1) box.row(row("trash", "Remove step " + (i + 1), null, v -> { steps.remove(at); build[0].run(); }).view);
+            }
+            if (steps.size() < PressFeel.MAX_STEPS) box.row(row("add", "Add a step", null, v -> { steps.add(new int[] {0, 100, 40}); build[0].run(); }).view);
+            box.row(row("haptics", "Try it", null, v -> tryFeel(made.get())).view);
+        };
+        build[0].run();
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        new dev.peanuts.ui.Sheet(this).setTitle("Your own vibration").setView(scroll).setPositiveButton("Save", (d, w) -> {
+            prefs().edit().putString(k(PressFeel.OWN), PressFeel.write(made.get())).putString(k(PressFeel.FEEL), PressFeel.CUSTOM).commit();
+            feelRow.value(feelLabel());
+            preview.reload();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
     // ---- Editor background (EditorBackdrop): the last game played, a picture of your own, or none ----
     private String backdropLabel() { return EditorBackdrop.NAMES[java.util.Arrays.asList(EditorBackdrop.MODES).indexOf(EditorBackdrop.mode(this))]; }
 
@@ -449,11 +530,13 @@ public final class TouchPage extends Activity {
                 }
                 b = Pnc.read(in, screen, wh[0], wh[1]);
                 room(root, b);
-                for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
-                    SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
-                    SkinZip.discard(root);
-                    skins.put(s.getKey(), k);
-                    if (!k.unused.isEmpty()) b.left.add(k.name + "'s " + String.join(", ", k.unused));
+                synchronized (Skins.class) {   // the skins' .installing is shared with a kit's import (keep)
+                    for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
+                        SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
+                        SkinZip.discard(root);
+                        skins.put(s.getKey(), k);
+                        if (!k.unused.isEmpty()) b.left.add(k.name + "'s " + String.join(", ", k.unused));
+                    }
                 }
             } catch (IllegalArgumentException e) {
                 why = e.getMessage();
@@ -525,23 +608,53 @@ public final class TouchPage extends Activity {
 
     /** The answer was yes: the skins installed, then the prefs written in one go */
     private void keep(Pnc.Bundle b) {
-        File root = Skins.root(this);
         ControlsDoc all = TouchColors.layout(this);
-        Map<String, ?> now = new LinkedHashMap<>(prefs().getAll());
         new Thread(() -> {
+            String w = keep(this, b, all, null);
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
+                getIntent().putExtra("import_toast", b.layout == null ? "Skin imported and in use" : "Layout imported");
+                recreate();
+            });
+        }, "controls-import").start();
+    }
+
+    /**
+     * A checked bundle kept: its skins installed, then the touch_controls prefs written in one go. all: the layout for all games as drawn now (null for a
+     * bundle without one). kitGame: null for the player's own import; a build kit's game (its title ID) keeps every skin and pref the player has
+     * (Pnc.kitEdits), naming them in the bundle's left. Off the page's thread. Returns null, or why it was not kept (nothing changed then).
+     */
+    static String keep(android.content.Context c, Pnc.Bundle b, ControlsDoc all, String kitGame) {
+        File root = Skins.root(c);
+        synchronized (Skins.class) {   // one skin unpacked at a time: the page's import and a kit's share the skins' .installing
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            Map<String, ?> now = new LinkedHashMap<>(p.getAll());
             Map<String, String> folders = new LinkedHashMap<>();
-            String why = null;
             try {
                 room(root, b);
                 for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
                     SkinZip.Skin k = skin(root, s.getKey(), s.getValue());
-                    SkinZip.commit(root, k);
+                    if (kitGame != null && SkinZip.installed(root, k.folder)) {   // a skin of that name is on the device: the game uses it, it is not replaced
+                        SkinZip.discard(root);
+                        b.left.add("its skin " + k.name + " (one of that name is on this device)");
+                    } else SkinZip.commit(root, k);
                     folders.put(s.getKey(), k.folder);
                 }
                 Map<String, Object> edits = Pnc.edits(b, now, all, folders);
-                if (b.backdrop != null && !EditorBackdrop.own(this, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))
+                if (kitGame != null) {
+                    java.util.Set<String> kept = new java.util.TreeSet<>();
+                    edits = Pnc.kitEdits(edits, now, kitGame, kept);
+                    if (!kept.isEmpty()) b.left.add("your own " + String.join(", ", kept));
+                } else {   // the player's own import of a game's layout: the game draws it, also over a kit layout chosen before
+                    for (String g : b.games.keySet()) {
+                        String choice = dev.peanuts.touch.KitLayouts.choiceKey(g);
+                        if (choice != null) edits.put(choice, dev.peanuts.touch.KitLayouts.OWN);
+                    }
+                }
+                if (b.backdrop != null && !EditorBackdrop.own(c, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))
                     edits.put(EditorBackdrop.PREF, EditorBackdrop.GAME);   // its picture did not decode: the last game played instead
-                SharedPreferences.Editor e = prefs().edit();
+                SharedPreferences.Editor e = p.edit();
                 for (Map.Entry<String, Object> x : edits.entrySet()) {
                     Object v = x.getValue();
                     if (v == null) e.remove(x.getKey());
@@ -551,19 +664,79 @@ public final class TouchPage extends Activity {
                     else e.putString(x.getKey(), String.valueOf(v));
                 }
                 e.commit();
+                return null;
             } catch (IllegalArgumentException | IOException e) {
                 android.util.Log.w("nxnative", "on-screen controls: import not kept: " + e);
                 SkinZip.discard(root);
-                why = e.getMessage();
+                return e.getMessage() != null ? e.getMessage() : String.valueOf(e);
             }
-            String w = why;
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
-                getIntent().putExtra("import_toast", b.layout == null ? "Skin imported and in use" : "Layout imported");
-                recreate();
-            });
-        }, "controls-import").start();
+        }
+    }
+
+    /** The most a build kit's controller file may be: one game's layouts and a skin or two */
+    private static final long KIT_MAX = 16L << 20;
+
+    /**
+     * A build kit's controller layouts (every ux/*.pnc, by file name), kept for its game only (Pnc.forGame) as the game's kit layouts (KitLayouts), which the
+     * game's page lets the player switch to; they replace the kit's layouts before and never the player's own. The skins and settings the files have for the
+     * game are kept as before, never over the player's (Pnc.kitEdits). kitName: for "from the … kit". Off the main thread. Returns what happened, for the
+     * log and the kit's note: null when the kit has no controller layout.
+     */
+    public static String keepKitControls(android.content.Context c, File kitDir, String titleId, String kitName) {
+        String id = titleId == null ? "" : titleId.toUpperCase(java.util.Locale.ROOT);
+        if (GameLayouts.key(id) == null) return "its controller layout names no game";
+        File[] files = new File(kitDir, "ux").listFiles((d, n) -> n.toLowerCase(java.util.Locale.ROOT).endsWith(".pnc"));
+        if (files == null || files.length == 0) { dropKitControls(c, id); return null; }   // an update without them: the kit's layouts before go
+        java.util.Arrays.sort(files);
+        List<String> notes = new ArrayList<>();
+        List<Pnc.Bundle> games = new ArrayList<>();
+        for (File f : files) {
+            try {   // an untrusted file: whatever it does, the other files and the install go on
+                if (f.length() > KIT_MAX) throw new IllegalArgumentException("larger than " + (KIT_MAX >> 20) + " MB");
+                List<Pnc.Input> in = new ArrayList<>();
+                in.add(new Pnc.Input(f.getName(), java.nio.file.Files.readAllBytes(f.toPath())));
+                Pnc.Bundle read = Pnc.read(in, "", 0f, 0f);
+                if (read.screensOnly) { notes.add(f.getName() + " is a converted layout, not a Peanuts .pnc"); continue; }
+                games.add(Pnc.forGame(read, id));
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.w("nxnative", "on-screen controls: kit layout " + f.getName() + " not read: " + e);
+                notes.add(f.getName() + " could not be read (" + (e.getMessage() != null ? e.getMessage() : String.valueOf(e)) + ")");
+            }
+        }
+        List<ControlsDoc> layouts = KitLayouts.collect(games, id);   // taken out of the bundles: what stays is their settings and skins
+        Pnc.Bundle rest = new Pnc.Bundle();
+        for (Pnc.Bundle g : games) {
+            for (Map.Entry<String, Map<String, Object>> s : g.gameSettings.entrySet())
+                for (Map.Entry<String, Object> x : s.getValue().entrySet()) rest.gameSettings.computeIfAbsent(s.getKey(), k -> new java.util.TreeMap<>()).putIfAbsent(x.getKey(), x.getValue());   // the first file's wins
+            for (Map.Entry<String, Map<String, byte[]>> k : g.skins.entrySet()) rest.skins.putIfAbsent(k.getKey(), k.getValue());
+            rest.left.addAll(g.left);
+        }
+        if (!rest.gameSettings.isEmpty() || !rest.skins.isEmpty()) {
+            String why = keep(c, rest, null, id);   // no layout for all games in it: all is not read
+            if (why != null) notes.add("its controller settings were not kept: " + why);
+        }
+        synchronized (Skins.class) {   // as keep: one writer of the controller prefs at a time
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            SharedPreferences.Editor e = p.edit();
+            for (Map.Entry<String, Object> x : KitLayouts.install(p.getAll(), id, kitName, layouts).entrySet())
+                if (x.getValue() == null) e.remove(x.getKey()); else e.putString(x.getKey(), (String) x.getValue());
+            e.commit();
+        }
+        String done = layouts.isEmpty() ? "no controller layout for this game" : layouts.size() == 1 ? "1 controller layout for this game" : layouts.size() + " controller layouts for this game";
+        if (!rest.left.isEmpty()) notes.add("left as they are: " + String.join(", ", rest.left));
+        return notes.isEmpty() ? done : done + "; " + String.join("; ", notes);
+    }
+
+    /** A build kit removed (PnkStore.remove): its layouts go, and a game that drew one draws its own layout, else the layout for all games */
+    public static void dropKitControls(android.content.Context c, String titleId) {
+        String id = titleId == null ? "" : titleId.toUpperCase(java.util.Locale.ROOT);
+        if (KitLayouts.key(id) == null) return;
+        synchronized (Skins.class) {
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            SharedPreferences.Editor e = p.edit();
+            for (String k : KitLayouts.remove(p.getAll(), id).keySet()) e.remove(k);
+            e.commit();
+        }
     }
 
     /** A picked file's bytes, null when it is larger than Pnc.MAX_FILE */

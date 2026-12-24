@@ -13,8 +13,10 @@ landed are not in the working tree; `python3 scripts/tables.py get` fetches them
 
 ## Reporting a problem
 
-Open an issue with the form that fits the problem: it asks for what a problem is traced with, the log of the run among
-it.
+Game-specific problems, game kit updates, and kit-in-progress claims are tracked in
+[peanuts-kits](https://github.com/davdxpx/peanuts-kits/issues/new/choose). Open an issue here in `peanuts-native` for
+app, UI, setup, build-pipeline, desktop-builder-script, and shared engine/core problems: the form asks for what a
+problem is traced with, the log of the run among it.
 
 - **The log.** Where the app shares it: [Where is the game log?](peanuts-docs/players/troubleshooting/README.md#where-the-logs-are). With `adb`, the logs
   are in `/sdcard/Android/data/<app>/files/logs/`; for a crash, add `adb logcat -d -b crash`
@@ -40,8 +42,9 @@ New code goes in Peanuts-only places where that fits:
 A change to a file that came from Banana Native is fine when that is where it belongs. Keep it to what the change
 needs: don't reformat or restyle code you didn't otherwise need to touch.
 
-Settings go through the app's own mechanisms: `env.txt` keys prefixed `PN_*`, lines
-over `DM_CTL`. Don't add a new settings UI inside an upstream class.
+Settings go through the app's own mechanisms: `env.txt` switches named `DM_<AREA>_<NAME>`, lines
+over `DM_CTL`. Don't add a new settings UI inside an upstream class. What new files, functions and switches are named:
+[naming.md](peanuts-docs/development/naming.md).
 
 ## The shader chain is one thing, not two
 
@@ -54,6 +57,11 @@ change to the translator or to a shader chain tool needs a **shader impact repor
 how to make it.
 
 ## A new-game pull request
+
+> [!NOTE]
+> Game profiles and build kits are now managed in [peanuts-kits](https://github.com/davdxpx/peanuts-kits). Submit new
+> game kits, game kit updates, and kit-in-progress claims there. The in-repository profile rules below remain for
+> reference and for existing profiles already tracked in this repository.
 
 A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.md for the steps, and ARCHITECTURE.md for what a
 profile may hold: if your game only works with a key that hides a core problem (most ledger `goal: host` keys, such as
@@ -127,7 +135,7 @@ the game's kit notes and the Game rules check ([the profile rules](#the-profile-
 
 ## Adding a supported game
 
-For a game that has no profile yet, [NEW-GAME.md](peanuts-docs/development/NEW-GAME.md) has the steps, commands and pitfalls end to end.
+Game profiles and build kits are now managed in [peanuts-kits](https://github.com/davdxpx/peanuts-kits). For a game that has no profile yet, [NEW-GAME.md](peanuts-docs/development/NEW-GAME.md) has the steps, commands and pitfalls end to end.
 What a supported game means here, and the jobs it takes (getting the game running, its profile, its companion, and shaders that come
 from no game file): [adding-a-game.md](peanuts-docs/development/adding-a-game.md).
 
@@ -294,6 +302,11 @@ so a change to it needs an app release.
 
 `scripts/kits.py`'s commands: [BUILD-KITS.md, Making and checking kits](peanuts-docs/development/BUILD-KITS.md#making-and-checking-kits). The commands of a
 release, in order, and a fix of a game's tables: [release-and-kits.md, Build kits](peanuts-docs/development/release-and-kits.md#build-kits).
+
+A `.pnk` build kit is one file a player imports for one game, checked by the app's Rust library against
+[pnk-crates](https://github.com/davdxpx/pnk-crates): [pnk-kits.md](peanuts-docs/development/pnk-kits.md).
+Game kits and the searchable supported games list are maintained in [peanuts-kits](https://github.com/davdxpx/peanuts-kits).
+A pull request never brings a `.pnk` file; a change to the kit code runs `tests/test_pnk_importer.py` with a JDK and cargo.
 
 ### The catalogue
 

@@ -16,6 +16,7 @@
 #include "vka_fmtlist.h"
 #include "vka_soft.h"
 #include "vka_csalias.h"   // compute storage image alias copy
+#include "vka_ctlenv.h"   // the switches set live (VKA_ENV_STR's cache)
 
 #define VLOG(...) LOG("[vk] " __VA_ARGS__)
 #define VRED(...) LOG("[RED] vk: " __VA_ARGS__)
@@ -80,6 +81,15 @@ static inline double vka_env_c(vka_envc *c, const char *key, double def) {
 #define VKA_ENVF(key, def) ({ static vka_envc c_; vka_env_c(&c_, key, def); })
 #define VKA_ENV(key, def) ((int)VKA_ENVF(key, def))
 int vka_env_str(const char *key, char *out, size_t n);   // a string switch as live control sees it (1 = set); not cached: for switches read rarely
+// VKA_ENV_STR("DM_VK_<NAME>") is a string switch as live control sees it (NULL when unset or empty), cached per call site and thread (vka_ctlenv.h vka_ctlenv_strc): one compare
+// while nothing changed, so it takes getenv's place on a hot path. Live control never changes the process environment, so a switch it can set is read through this, VKA_ENV or
+// vka_env_str, never getenv. The text stays valid on the calling thread until that call site's next call
+const char *vka_env_str_slow(vka_ctlenv_strc *c, uint32_t gen, const char *key);   // vka_ctl.c
+static inline const char *vka_env_str_c(vka_ctlenv_strc *c, const char *key) {
+    uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_acquire);   // acquire: the table a newer generation was bumped after is what the refresh reads
+    return c->gen == g ? (c->set ? c->v : NULL) : vka_env_str_slow(c, g, key);
+}
+#define VKA_ENV_STR(key) ({ static _Thread_local vka_ctlenv_strc c_; vka_env_str_c(&c_, key); })
 // The window the log diagnostics share (DM_VK_SB_PEEK, DM_VK_UB_PEEK, DM_VK_TEX_PEEK, DM_VK_RANGE_WATCH, DM_VK_ZLOG, the report counter log): lines are logged from frame
 // DM_VK_LOG_FROM (default 0) and at most DM_VK_LOG_LINES of them (each diagnostic's own default, def, when unset)
 #define VKA_LOG_FROM() ((uint64_t)VKA_ENV("DM_VK_LOG_FROM", 0))
@@ -182,7 +192,7 @@ void vka_gate_cpu_wait(uint64_t fence);
 int vka_gate_banned(const volatile uint32_t *w);
 void vka_gate_host_stall(int on);   // 1 / 0 around the host's own long work on the present path (the game's thread waits behind it): the gates' time stands still
 void vka_gate_stats(uint64_t *n_word, uint64_t *n_cpu, uint64_t *n_time, uint64_t *wait_ns);   // cumulative: opened by their word, by a CPU wait, by their time; time armed
-int vka_gate_pending(void); int vka_gate_drain(uint64_t timeout_ns);   // gates not yet opened; wait until none is (the present on a driver that holds submissions back behind a gate: vka_dev.c)
+int vka_gate_pending(void); int vka_gate_drain_until(uint64_t deadline_ns);   // gates not yet opened; wait until none is (the present on a driver that holds submissions back behind a gate: vka_dev.c)
 void vka_device_lost(const char *what);   // a call returned VK_ERROR_DEVICE_LOST: the GPU hang is declared now (vka_dev.c)
 VkResult vka_host_signal(VkSemaphore s, uint64_t v);   // the host's own signal of a timeline value (a failed submission's), in step with host-signalled timelines (vka_dev.c)
 
@@ -221,6 +231,8 @@ void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, ui
 int vka_qtrace_on(void);
 void vka_qtrace_dump(void);
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // deferred destruction: fn(arg) once fence is done
+#include "vka_retire.h"
+uint64_t vka_retire_fence(void);   // (vka_exec.c) the fence to retire an object at while the replay records: the recording submission's (vka_retire.h)
 
 // Host-visible scratch memory for one submission (uploads, deswizzled texels, readbacks); valid until the submission's fence
 typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
@@ -661,8 +673,8 @@ VkPipeline vka_gfx_pipeline_now(vka_shader *const sh[VKA_NSTAGE], int why, long 
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 int vka_pso_last_pending(void);   // the frame path's last lookup returned no pipeline because a background thread is to make it (DM_VK_PSO_ASYNC), not a refusal
 int vka_pso_waiting(void);        // pipelines the asynchronous threads have queued or are making
-VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
-VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)   // fmask / h4mask / h2mask (vka_spv_img_floatize)
+VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay, int may_skip);   // may_skip permits VK_NULL_HANDLE while a background thread builds the pipeline (DM_VK_CS_ASYNC)
+VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, int may_skip, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)   // fmask / h4mask / h2mask (vka_spv_img_floatize)
 void vka_pso_save(int force);         // the VkPipelineCache and the prewarm list to the app's files (DM_TEMP): due DM_VK_PCACHE_SAVE_S after the last save, on the saver thread; force 1 = now, on the caller's; 2 = after a slow pipeline (due 3 s after the last save)
 void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns);   // cumulative: time saving the cache (saver thread), the frame path's waits for a prewarm thread making the same pipeline
 double vka_gpu_span_ms(uint64_t f);   // frame f's submissions from first part's start to last part's end (vka_exec.c); -1 = not in yet
@@ -817,6 +829,6 @@ void vka_fps_fg(int state, int mult);
 // and the output period for the window's frame rate (0 = frame generation off). Present thread only
 enum { VKA_FG_MAX = 3 };
 int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format,
-                 double acq_s, double game_wait_s, vka_img **gen, double *hold, double *out_period);   // acq_s, game_wait_s
+                 double acq_s, double game_wait_s, vka_img **gen, double *hold, double *out_period, uint64_t *wait_ns);   // wait_ns: its CPU wait for the frame's fence
 uint64_t vka_refresh_ns(void);   // vka_present.c: the panel's refresh period in ns from display timing, 0 when not known (present thread)
 #include "vka_tf.h"   // NVN transform feedback (vka_tf.c)

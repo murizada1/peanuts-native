@@ -84,7 +84,20 @@ static void sim_run(sim_t *s, int frames, int mult, int target, double period, d
     for (int i = 0; i < frames; i++) sim_step(s, mult, target, period, refresh_s, game_dt);
 }
 
+// the bounded fence wait (vka_fg_wait_bounded): returns at the first non-timeout result, and on a hang with the timeout
+static int steps, hang_after, step_result;
+static int fake_wait(void *arg) { (void)arg; steps++; return step_result; }
+static int fake_hung(void) { return hang_after >= 0 && steps >= hang_after; }
+static void test_wait_bounded(void) {
+    steps = 0; hang_after = -1; step_result = 0;
+    CHECK(vka_fg_wait_bounded(fake_wait, fake_hung, NULL, 2) == 0 && steps == 1, "bounded wait, signalled: steps=%d", steps);
+    steps = 0; hang_after = 5; step_result = 2;
+    CHECK(vka_fg_wait_bounded(fake_wait, fake_hung, NULL, 2) == 2 && steps == 5, "bounded wait, hang: steps=%d", steps);
+    steps = 0; hang_after = -1; step_result = -4;
+    CHECK(vka_fg_wait_bounded(fake_wait, fake_hung, NULL, 2) == -4 && steps == 1, "bounded wait, device lost: steps=%d", steps);
+}
 int main(void) {
+    test_wait_bounded();
     const double R120 = 1.0 / 120.0, R90 = 1.0 / 90.0, R60 = 1.0 / 60.0;
     const double P60 = 1.0 / 60.0, P30 = 1.0 / 30.0;
 

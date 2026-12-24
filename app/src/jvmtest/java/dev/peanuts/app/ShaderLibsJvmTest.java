@@ -14,9 +14,10 @@ import java.util.List;
  * older &lt;pack&gt; &lt;title ID&gt; &lt;current&gt;                    → "older &lt;versions, sorted, comma-separated&gt;"
  * translate &lt;delta rows&gt; &lt;versions, comma-separated&gt;   → "translate &lt;n&gt;"
  * updating &lt;done&gt; &lt;total&gt; &lt;eta or -&gt; &lt;paused 0|1&gt;   → "updating &lt;the game card's state&gt;" (Locale.ROOT)
- * minutes &lt;n&gt;                                           → "minutes &lt;lo&gt; &lt;hi&gt; &lt;text&gt;"; job &lt;n&gt; → "job &lt;a whole Prepare's text&gt;"
+ * minutes &lt;n&gt;                                           → "minutes &lt;lo&gt; &lt;hi&gt; &lt;text&gt;"; job &lt;n&gt; → "job &lt;a whole Prepare's text&gt;"; count &lt;n&gt; → "count &lt;the shaders, for a sentence&gt;"
  * restamp &lt;pack&gt; &lt;title ID&gt; &lt;current&gt; &lt;abi&gt; &lt;stamps&gt;  → "restamp &lt;the older version taken over&gt;" or "restamp none"
  * selection &lt;profile dir&gt;                               → "selection &lt;keys, comma-separated&gt;" or "selection none" (no shader_seen.tsv)
+ * same &lt;profile map&gt; &lt;split map&gt;                           → "same true|false" (ShaderLibs.sameMapRows)
  * absent &lt;profile dir&gt; &lt;split's shader_map.tsv&gt;         → "absent &lt;keys, comma-separated&gt;" or "absent none" (ShaderLibs.absentOptional)
  * missing &lt;profile's shader_map.tsv&gt; &lt;split's shader_map.tsv&gt; → "missing &lt;key=RomFS path, comma-separated&gt;" (ShaderLibs.missingSources)
  * versions &lt;profile dir&gt; &lt;split's shader_map.tsv&gt; &lt;dump version&gt; → "versions &lt;absent keys or none&gt; | &lt;other listed versions&gt; | &lt;their keys&gt; | &lt;the log line or none&gt;"
@@ -55,6 +56,9 @@ public final class ShaderLibsJvmTest {
             case "translate":
                 System.out.println("translate " + ShaderLibs.toTranslate(a[1], Arrays.asList(a[2].split(","))));
                 break;
+            case "count":
+                System.out.println("count " + ShaderLibs.countText(java.util.Locale.ROOT, Integer.parseInt(a[1])));
+                break;
             case "job":
                 System.out.println("job " + ShaderLibs.jobMinutesText(Integer.parseInt(a[1])));
                 break;
@@ -78,6 +82,13 @@ public final class ShaderLibsJvmTest {
                 System.out.println("selection " + (k == null ? "none" : String.join(",", k)));
                 break;
             }
+            case "same":
+                try {
+                    System.out.println("same " + ShaderLibs.sameMapRows(new File(a[1]), new File(a[2])));
+                } catch (java.io.IOException e) {
+                    throw new RuntimeException(e);
+                }
+                break;
             case "absent": {
                 List<String> k;
                 try {

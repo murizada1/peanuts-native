@@ -85,6 +85,10 @@ int main(void) {
     CHECK(k == 4 && nm == 1 && hn == 4 && !memcmp(order, want1, sizeof want1) && mark[0] && mark[1] && mark[2] && mark[3]);
     uint8_t none[4] = {0}; nm = 0; k = pn_sw_order(none, 4, &nm, 1, order, mark, &hn);
     CHECK(k == 0 && hn == 0 && nm == 0);   // nothing the runs before used: a driver that does not prewarm makes nothing
+    // the youngest first in each part, so memory that runs short is spent on what the last run used
+    uint8_t aged[5] = {3, 1, PN_SW_AGE_MAX + 1, 0, 1}; uint32_t want2[4] = {1, 4, 0, 2}; nm = 0;
+    k = pn_sw_order(aged, 5, &nm, 1, order, mark, &hn);
+    CHECK(k == 4 && hn == 4 && !memcmp(order, want2, sizeof want2) && mark[0] == 1 && mark[2] == 3 && mark[3] == PN_SW_AGE_MAX + 1);
     nm = 9; k = pn_sw_order(hot, 8, &nm, 0, order, mark, &hn);   // a mesh count past the list: every record is a mesh one
     CHECK(k == 8 && nm == 8 && hn == 4);
 

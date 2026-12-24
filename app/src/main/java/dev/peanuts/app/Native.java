@@ -50,8 +50,8 @@ final class Native {
 
     static native void deviceRemoved(int device);
 
-    /** One controller's own setup (the Controllers page): its button map (as DM_PAD_MAP, "" for the default), each stick's dead zone (< 0: the default) and range (<= 0: 1); at once */
-    static native void deviceSetup(int device, String map, float deadzoneLeft, float deadzoneRight, float rangeLeft, float rangeRight);
+    /** One controller's own setup (the Controllers page): its button map (as DM_PAD_MAP, "" for the default), each stick's dead zone (< 0: the default) and range (<= 0: 1), the right stick's inverted axes (1 left / right, 2 up / down); at once */
+    static native void deviceSetup(int device, String map, float deadzoneLeft, float deadzoneRight, float rangeLeft, float rangeRight, int invertRight);
 
     /** A gamepad / D-pad key; true when it is a pad button (the event is consumed). */
     static native boolean key(int device, int keyCode, boolean down);
@@ -69,6 +69,9 @@ final class Native {
      *  the contact size in % (50-300). An older host keeps its own feel. */
     static native void touchTune(int pair, int diagonal, boolean dpadSlide, int method, int contact);
 
+    /** The on-screen right stick's inverted axes (1 left / right, 2 up / down), at once. An older host leaves the stick as it is. */
+    static native void touchInvert(int bits);
+
     /** The view's size in pixels and the game picture's rectangle in it, normalized. */
     static native void touchLayout(float viewW, float viewH, float picX, float picY, float picW, float picH);
 
@@ -77,6 +80,10 @@ final class Native {
     /** The on-screen controls' layout, six floats per control: kind (0 button, 1 stick, 2 D-pad), buttons (DM_BTN_* bits), stick (0 left, 1 right), x, y (normalized
      *  to the view), r (in units of the view's height). The number the host kept; -1 when this host has no such entry point (no controls are drawn). */
     static native int touchControlsSet(float[] controls);
+
+    /** A cross D-pad's shape, after touchControlsSet: control i reaches wide radii across and tall up and down (0.5 to 1.5), and with centre its middle presses the
+     *  direction a touch lies in (no dead spot). False when the host has no such entry point or control i is not a D-pad (it stays round). */
+    static native boolean touchDpadShape(int i, float wide, float tall, boolean centre);
 
     /** What each control holds now (DM_BTN_* bits) and the sticks (lx, ly, rx, ry; -1..1, y up). */
     static native void touchControlsState(long[] pressed, float[] stick);
@@ -123,6 +130,10 @@ final class Native {
 
     /** "<state> <reason>": state 0 off, 1 generating, 2 on and not generating, -1 unavailable, -2 not in this host. */
     static native String frameGenStatus();
+    /** The frame generator running: "lsfg", "zerofg", or "" (none yet, none could run, or an older host). */
+    static native String frameGenBackend();
+    /** The in-game panel's choice of frame generator ("lsfg", "zerofg"): the host drops the running one at the next game frame and starts this one. */
+    static native void frameGenBackendSet(String name);
     /** requested running FG state, including warm-up: 0 off, 1 enabled, -1 unavailable interface. */
     static native int frameGenEnabled();
 

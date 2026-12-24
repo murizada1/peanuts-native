@@ -204,11 +204,11 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
 uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     enum { CapOp = 17, CapGroupNonUniform = 61, CapGroupNonUniformQuad = 68, SGSubgroupMaxSize = 37, SGSubgroupId = 40 };
-    uint8_t *bi = NULL, *bi_keep = NULL, *chain = NULL; int32_t *cval = NULL; vec_t o = {0}; *changed = 0;   // bi_keep
+    uint8_t *bi = NULL, *bi_keep = NULL, *chain = NULL; int32_t *cval = NULL; uint32_t *pos = NULL; vec_t o = {0}; *changed = 0;   // bi_keep, pos
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3], nb = bound;
-    bi = calloc(bound, 1); bi_keep = calloc(bound, 1); chain = calloc(bound, 1); cval = malloc((size_t)bound * 4);   // bi_keep
-    if (!bi || !bi_keep || !chain || !cval) FAIL("out of memory");
+    bi = calloc(bound, 1); bi_keep = calloc(bound, 1); chain = calloc(bound, 1); cval = malloc((size_t)bound * 4); pos = malloc(65536 * 4);   // bi_keep, pos
+    if (!bi || !bi_keep || !chain || !cval || !pos) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) cval[i] = -1;
     uint32_t t_u32 = 0, t_v4u = 0, t_bool = 0; size_t first_fn = nw; int any = 0, keep_sg = 0;   // keep_sg
     for (size_t i = 5; i < nw;) {
@@ -228,14 +228,18 @@ uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, 
         else if (op >= OpGNUElect && op <= OpGNUShuffleDown) any = 1;
 
         else if ((op >= 340 && op <= 344) || (op >= 349 && op <= 366)) keep_sg = 1;
+        // A built-in another instruction names stays. Only the id operands count (vka_spv_ids, by the grammar): an index, an extended instruction's number or a
+        // switch literal that equals the variable's id is no use of it, and keeping the variable for one left its BuiltIn decoration without the capability it needs
         if (i >= first_fn && op != OpLoad && op != OpAccessChain && op != OpInBoundsAccessChain) {
-            for (uint32_t k = 1; k < len; k++) if (w[i + k] < bound && bi[w[i + k]]) bi_keep[w[i + k]] = 1;
+            size_t np, res, rt; vka_spv_ids(w + i, len, pos, &np, &res, &rt);
+            for (size_t k = 0; k < np; k++) if (w[i + pos[k]] < bound && bi[w[i + pos[k]]]) bi_keep[w[i + pos[k]]] = 1;
         }
 
         i += len;
     }
     for (uint32_t i = 0; i < bound && !any; i++) any = bi[i] != 0;
-    if (!any) { free(bi); free(bi_keep); free(chain); free(cval); return NULL; }   // nothing to do //
+    for (uint32_t i = 0; i < bound && !keep_sg; i++) keep_sg = bi_keep[i];   // a built-in that stays keeps the capabilities its decoration needs
+    if (!any) { free(bi); free(bi_keep); free(chain); free(cval); free(pos); return NULL; }   // nothing to do //
     if (!t_u32) FAIL("no 32-bit unsigned type");
     uint32_t mk_v4 = t_v4u ? 0 : nb++, mk_bool = t_bool ? 0 : nb++; if (!t_v4u) t_v4u = mk_v4; if (!t_bool) t_bool = mk_bool;
     uint32_t c0 = nb++, c1 = nb++, cv0 = nb++, cv1 = nb++, ctrue = nb++;   // uint 0, uint 1, uvec4(0), uvec4(1, 0, 0, 0), true
@@ -300,10 +304,10 @@ uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, 
         i += len;
     }
     o.w[3] = nb;
-    free(bi); free(bi_keep); free(chain); free(cval);
+    free(bi); free(bi_keep); free(chain); free(cval); free(pos);
     *out_nw = o.n; return o.w;
 fail:
-    free(bi); free(bi_keep); free(chain); free(cval); free(o.w);
+    free(bi); free(bi_keep); free(chain); free(cval); free(pos); free(o.w);
     return NULL;
 #undef FAIL
 }

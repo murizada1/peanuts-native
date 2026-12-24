@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from packer.tests.test_split_gzip import fz, ss
+from test_split_gzip import fz, ss
 
 ZSTD = ss.zstd_mod()
 

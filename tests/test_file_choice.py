@@ -54,6 +54,33 @@ class Wiring(unittest.TestCase):
         self.assertIn('append(r.take.all() ? "" : " " + r.take)', q)
         self.assertIn('r.take = s.take;', read(UI / 'Library.java'), 'the request from the page, Build all, Resume, Try anyway and the control interface')
 
+    def test_a_picked_update_of_another_title(self):
+        """GitHub issue #2816: another region's update was taken as the game's choice, and the build stopped at the importer"""
+        g = read(UI / 'GameSheet.java')
+        picked = g[g.index('    void picked(int request, File f) {'):g.index('    private void takePicked(')]
+        self.assertNotIn('PeanutsPrefs.', picked[:picked.index('} else if (request == REQ_DLC)')], 'nothing is kept before the file is read: the choice before it stays')
+        refuse = picked[picked.index('if (wrong != null) {'):picked.index('LibraryScanner.Source known = null;')]
+        self.assertIn('FileChoice.otherGames(f.getName(), name, titleId, updatesOf)', picked)
+        self.assertIn('setMessage(wrong)', refuse)
+        self.assertIn('return;', refuse.rstrip().rstrip('}').rstrip())
+        self.assertNotIn('takePicked', refuse)
+        self.assertEqual(picked.count('takePicked(f, '), 2, 'a file the scan knows, and one read now')
+        keep = g[g.index('    private void takePicked('):]
+        self.assertIn('PeanutsPrefs.takeUpdate(a, titleId, version > 0 ? version : FileChoice.ANY);', keep[:600])
+
+    def test_a_picked_dlc_of_another_title(self):
+        """A picked DLC file for another title or non-DLC content is refused before saving; unreadable files still fall back to the build"""
+        g = read(UI / 'GameSheet.java')
+        picked = g[g.index('} else if (request == REQ_DLC)'):g.index('    private void takePicked(')]
+        self.assertIn('FileChoice.otherGamesDlc(f.getName(), name, titleId, dlcsOf)', picked)
+        self.assertIn('FileChoice.notDlcFile(f.getName(), actual, name + " (" + titleId + ")")', picked)
+        refuse = picked[picked.index('if (refuse != null) {'):picked.index('if (!extraDlc.contains(f)) extraDlc.add(f);')]
+        self.assertIn('setMessage(refuse)', refuse)
+        self.assertIn('return;', refuse.rstrip().rstrip('}').rstrip())
+        self.assertNotIn('saveDlc()', refuse)
+        self.assertLess(picked.index('if (s.size < 0) continue;'), picked.index('dlcsOf.add(s.appId)'), 'a kind and title guessed from the file name refuse nothing')
+        self.assertIn('probingDlc > 0', g, 'Build waits while a picked DLC file is being probed')
+
     def test_the_build_area(self):
         g = read(UI / 'GameSheet.java')
         for words in ('"No update" + "\\nThe base game, "', '"Pick a file…"', '"DLC that goes in"', '"Add a file…"', '"Left out by you"', '"Imports the game files again first"'):

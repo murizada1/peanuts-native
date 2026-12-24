@@ -243,10 +243,16 @@ final class Pack {
 
     /**
      * The first module whose code is unfinished: its &lt;module&gt;.android.key is missing (scripts/pack_android.py removes it before a rewrite and writes it last,
-     * after the module's files went in by rename), so its patched.bin and tables may be of two rewrites. null when every module has its key
+     * after the module's files went in by rename), so its patched.bin and tables may be of two rewrites. Or its layout is gone (missingFile). null when every module has both
      */
     String unfinishedModule() {
-        for (String m : modules) if (!new File(dir, m + ".android.key").isFile()) return m;
+        for (String m : modules) if (missingFile(m) != null) return m;
+        return null;
+    }
+
+    /** The file module m lacks: its key, or its layout, without which the host stops at its start ("open <pack>/main.fixups.tsv", #2080); null when it has both. Its code read() asks for */
+    String missingFile(String m) {
+        for (String f : new String[] {m + ".android.key", m + ".fixups.tsv"}) if (!new File(dir, f).isFile()) return f;
         return null;
     }
 
@@ -291,7 +297,7 @@ final class Pack {
         if (lib != null) {
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
             // loads but lacks or misplaces shaders, and the pack step would refuse to take it
-            if ("unknown".equals(inputs)) return null;
+            if (inputs.isEmpty() || "unknown".equals(inputs)) return null;
             Map<String, String> st = new LinkedHashMap<>();
             try {
                 for (String l : Files.readAllLines(new File(lib.getParentFile(), "inputs.tsv").toPath(), StandardCharsets.UTF_8)) {
@@ -462,6 +468,9 @@ final class Pack {
         } catch (IOException e) { /* unreadable: titleIdOf says why */ }
         return out;
     }
+
+    /** The program of a collection's .nup that the card's title is (nupMembers), 0 for every other game: Prepare then checks and builds that program (DumpCheck.checkProgram) */
+    static int memberProgram(File game, String titleId) { return titleId != null && nupMembers(game).contains(titleId) ? Profile.program(titleId) : 0; }
 
     private static long le32(byte[] b, int o) {
         return (b[o] & 0xffL) | (b[o + 1] & 0xffL) << 8 | (b[o + 2] & 0xffL) << 16 | (b[o + 3] & 0xffL) << 24;

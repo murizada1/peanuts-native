@@ -164,6 +164,27 @@ int main(int argc, char **argv) {
           "nsp-direct.tsv has expected format, title_id, version, base, update, and aoc rows");
     free(man);
 
+    // A base with no RomFS section (Batman: Arkham Knight's 7 MB base) and an update that carries the whole RomFS: the build's extract and the run's reader both take
+    // them; an update whose patch maps ranges of the base is refused over such a base, for that reason
+    {
+        const uint64_t STUB = 0x0100AAAA0000C000ull; FxGame stub; char stid[17], sout[600], sspec[1300];
+        fx_base_no_romfs = 1; fx_game(&k, dir, "stub", STUB, 0, 0, &stub); fx_base_no_romfs = 0;
+        snprintf(stid, sizeof stid, "%016llx", (unsigned long long)STUB); snprintf(sout, sizeof sout, "%s/direct_stub", dir);
+        const char *in[2] = { stub.base, stub.upd };
+        CHECK(!nximport_extract_exefs(sout, in, 2, stid, NULL, NULL), "a base with no RomFS and its update: extract_exefs (%s)", nximport_last_error());
+        snprintf(sspec, sizeof sspec, "nsp:%s|%s", stub.base, stub.upd);
+        CHECK(!verify_romfs_files(sspec, stub.uf, stub.nuf), "and every file reads as the update has it (%s)", nximport_last_error());
+        FxGame other; fx_game(&k, dir, "mapped", STUB, 0, 0, &other);
+        const char *mix[2] = { stub.base, other.upd };
+        CHECK(nximport_extract_exefs(sout, mix, 2, stid, NULL, NULL) && strstr(nximport_last_error(), "reads parts of the base game's RomFS"), "an update that maps ranges of the base, over it: \"%s\"", nximport_last_error());
+        snprintf(sspec, sizeof sspec, "nsp:%s|%s", stub.base, other.upd);
+        NxRomfs *bad = nximport_romfs_open(sspec);
+        CHECK(!bad && strstr(nximport_last_error(), "reads parts of the base game's RomFS"), "and the run's reader says so too");
+        if (bad) nximport_romfs_close(bad);
+        const char *alone[1] = { stub.upd };
+        CHECK(nximport_extract_exefs(sout, alone, 1, stid, NULL, NULL) && strstr(nximport_last_error(), "the base dump must be among the files"), "the update alone: the base is asked for");
+    }
+
     // Re-extracting base-only (v0) cleans stale updates/ and writes base/exefs/; the new version is staged first, and a staging folder a crash left goes
     snprintf(p, sizeof p, "%s/.staging", out1);
     nx_mkdir(p, 0755);
@@ -275,6 +296,8 @@ int main(int argc, char **argv) {
         // Personalized DLC refused
         const char *in_pers[2] = { plain.base, dlc_pers.path };
         CHECK(nximport_extract_exefs(out_bad, in_pers, 2, tid, NULL, NULL) != 0 && strstr(nximport_last_error(), "personalized"), "personalized ticket refused (%s)", nximport_last_error());
+        { char nup[700]; snprintf(nup, sizeof nup, "%s/pers.nup", dir);   // the .nup import names the file and says so too, not that the ticket is missing
+          CHECK(nximport_write_nup(nup, in_pers, 2, tid, NULL, NULL) && strstr(nximport_last_error(), dlc_pers.path) && strstr(nximport_last_error(), "personalized"), "and by the .nup import (%s)", nximport_last_error()); }
         // AES-XTS DLC refused
         const char *in_xts[2] = { plain.base, dlc_xts.path };
         CHECK(nximport_extract_exefs(out_bad, in_xts, 2, tid, NULL, NULL) != 0 && strstr(nximport_last_error(), "AES-XTS"), "AES-XTS refused (%s)", nximport_last_error());

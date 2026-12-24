@@ -140,8 +140,3 @@ lsfg_plan lsfg_pacer_plan_paced(lsfg_pacer *p, size_t capacity, int multiplier, 
     p->issued = generations;
     return (lsfg_plan){generations, 1};
 }
-
-// preserve existing signature for callers without backpressure sensing
-lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now) {
-    return lsfg_pacer_plan_paced(p, capacity, multiplier, target_rate, now, 0.0f);
-}

@@ -46,9 +46,11 @@ void nxhost_prewarm_skip(void);
 #pragma weak nxhost_input_touch
 #pragma weak nxhost_input_touch2
 #pragma weak nxhost_touch_tune
+#pragma weak nxhost_touch_invert
 #pragma weak nxhost_touch_layout
 #pragma weak nxhost_touch_controls_enable
 #pragma weak nxhost_touch_controls_set
+#pragma weak nxhost_touch_dpad_shape
 #pragma weak nxhost_touch_controls_state
 #pragma weak nxhost_motion_start
 #pragma weak nxhost_motion_stop
@@ -66,8 +68,11 @@ void nxhost_motion_sens(float factor);
 #pragma weak peanuts_ovl_block   // engine/peanuts/peanuts_graph.c, in libnxhost: the overlay graph's bars painted by the host every game frame
 void peanuts_ovl_block(int slot, void *px, int w, int h, int stride);   // its prototype
 #pragma weak nxhost_framegen_set
+#pragma weak nxhost_framegen_request
 #pragma weak nxhost_framegen_status
 #pragma weak nxhost_framegen_enabled   // requested state for the running display policy
+#pragma weak nxhost_framegen_backend
+#pragma weak nxhost_framegen_backend_set
 #pragma weak nxhost_picture_place
 #pragma weak nxhost_fps_cap_set
 #pragma weak nxhost_fps_cap_status
@@ -453,9 +458,9 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_deviceAdded(JNIEnv *env, jcla
     char *n = name ? jstr(env, name) : NULL; int p = nxhost_input_device_added(device, n, labelled); free(n); return p;
 }
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_deviceRemoved(JNIEnv *env, jclass cls, jint device) { (void)env; (void)cls; if (nxhost_input_device_removed) nxhost_input_device_removed(device); }
-JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_deviceSetup(JNIEnv *env, jclass cls, jint device, jstring map, jfloat dzl, jfloat dzr, jfloat rl, jfloat rr) {
+JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_deviceSetup(JNIEnv *env, jclass cls, jint device, jstring map, jfloat dzl, jfloat dzr, jfloat rl, jfloat rr, jint inv) {
     (void)cls; if (!nxhost_input_device_setup) return;
-    char *m = map ? jstr(env, map) : NULL; nxhost_input_device_setup(device, m, dzl, dzr, rl, rr); free(m);
+    char *m = map ? jstr(env, map) : NULL; nxhost_input_device_setup(device, m, dzl, dzr, rl, rr, inv); free(m);
 }
 JNIEXPORT jboolean JNICALL Java_dev_peanuts_app_Native_key(JNIEnv *env, jclass cls, jint device, jint keycode, jboolean down) {
     (void)env; (void)cls; return nxhost_input_key ? nxhost_input_key(device, keycode, down) : JNI_FALSE;
@@ -480,6 +485,9 @@ JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_touch2(JNIEnv *env, jclass cl
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_touchTune(JNIEnv *env, jclass cls, jint pair, jint diagonal, jboolean dpadSlide, jint method, jint contact) {
     (void)env; (void)cls; if (nxhost_touch_tune) nxhost_touch_tune(pair, diagonal, dpadSlide, method, contact);
 }
+JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_touchInvert(JNIEnv *env, jclass cls, jint bits) {
+    (void)env; (void)cls; if (nxhost_touch_invert) nxhost_touch_invert(bits);
+}
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_touchLayout(JNIEnv *env, jclass cls, jfloat vw, jfloat vh, jfloat px, jfloat py, jfloat pw, jfloat ph) {
     (void)env; (void)cls; if (nxhost_touch_layout) nxhost_touch_layout(vw, vh, px, py, pw, ph);
 }
@@ -497,6 +505,10 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_touchControlsSet(JNIEnv *env,
     if (n > 0) (*env)->GetFloatArrayRegion(env, a, 0, n * 6, f);
     for (int i = 0; i < n; i++) { const jfloat *o = f + 6 * i; t[i].kind = (int)o[0]; t[i].buttons = (uint64_t)o[1]; t[i].stick = (int)o[2]; t[i].x = o[3]; t[i].y = o[4]; t[i].r = o[5]; }
     return nxhost_touch_controls_set(n > 0 ? t : NULL, n);
+}
+// A cross D-pad's shape (input_android.h); false when the host has no such entry point or control i is not a D-pad: it stays round
+JNIEXPORT jboolean JNICALL Java_dev_peanuts_app_Native_touchDpadShape(JNIEnv *env, jclass cls, jint i, jfloat wide, jfloat tall, jboolean centre) {
+    (void)env; (void)cls; return nxhost_touch_dpad_shape && nxhost_touch_dpad_shape(i, wide, tall, centre) ? JNI_TRUE : JNI_FALSE;
 }
 // What each control holds now (pressed[i]) and the sticks' deflection (lx, ly, rx, ry; -1..1, y up), for drawing and the haptic tick
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_touchControlsState(JNIEnv *env, jclass cls, jlongArray pressed, jfloatArray stick) {
@@ -544,7 +556,9 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_overlayState(JNIEnv *env, jcl
 // Frame generation (nxhost_framegen_set / _status): the in-game settings, and the state with its reason as "<state> <reason>" (state 0 off, 1 generating, 2 on and not
 // generating, -1 unavailable; "-2 ..." when this host has no frame generation)
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_frameGenSet(JNIEnv *env, jclass cls, jboolean on, jint mult, jint target, jint flow) {
-    (void)env; (void)cls; if (nxhost_framegen_set) nxhost_framegen_set(on, mult, target, flow);
+    (void)env; (void)cls;
+    if (nxhost_framegen_request) nxhost_framegen_request(on, mult, target, flow);   // live control keeps them (vka_ctl.c)
+    else if (nxhost_framegen_set) nxhost_framegen_set(on, mult, target, flow);
 }
 JNIEXPORT jstring JNICALL Java_dev_peanuts_app_Native_frameGenStatus(JNIEnv *env, jclass cls) {
     (void)cls; char buf[300], out[320];
@@ -552,6 +566,21 @@ JNIEXPORT jstring JNICALL Java_dev_peanuts_app_Native_frameGenStatus(JNIEnv *env
     int st = nxhost_framegen_status(buf, sizeof buf);
     snprintf(out, sizeof out, "%d %s", st, buf);
     return (*env)->NewStringUTF(env, out);
+}
+
+// The frame generator running ("lsfg", "zerofg"; "" none yet, none could run, or a host without the call), and the in-game panel's choice ("lsfg", "zerofg"), taken at the
+// next game frame (vka_framegen.c)
+JNIEXPORT jstring JNICALL Java_dev_peanuts_app_Native_frameGenBackend(JNIEnv *env, jclass cls) {
+    (void)cls; const char *b = nxhost_framegen_backend ? nxhost_framegen_backend() : NULL;
+    return (*env)->NewStringUTF(env, b ? b : "");
+}
+JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_frameGenBackendSet(JNIEnv *env, jclass cls, jstring name) {
+    (void)cls;
+    if (!nxhost_framegen_backend_set || !name) return;
+    const char *s = (*env)->GetStringUTFChars(env, name, NULL);
+    if (!s) return;
+    nxhost_framegen_backend_set(s);
+    (*env)->ReleaseStringUTFChars(env, name, s);
 }
 
 // an unavailable requested-FG interface leaves display selection unrestricted.

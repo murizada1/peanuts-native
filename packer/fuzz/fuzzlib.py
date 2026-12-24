@@ -53,7 +53,8 @@ class Finding(Exception):
         super().__init__(f'{signature}\n{text}'); self.signature, self.text = signature, text
 
 
-_limit = [1 << 62]
+INERT = 1 << 62   # the limit outside run(): no check
+_limit = [INERT]
 
 
 def allowed(n):
@@ -71,9 +72,48 @@ def _guarded_bytearray(*args, **kwargs):
     return bytearray(*args, **kwargs)
 
 
+class _GuardedZstdDecompressor:
+    """A zstd module's ZstdDecompressor (a type that takes no subclass) whose decompress without max_length, or with one past the limit, inflates no further than one byte past
+    the limit: more is an Oversized, less is the whole output, as the unbounded call gives it"""
+    real = None
+
+    def __init__(self, *args, **kwargs): self._d = type(self).real(*args, **kwargs)
+
+    def decompress(self, data, max_length=-1):
+        if 0 <= max_length <= _limit[0] or _limit[0] == INERT: return self._d.decompress(data, max_length)
+        out = self._d.decompress(data, _limit[0] + 1)
+        _check_size(len(out), 'ZstdDecompressor.decompress')
+        return out
+
+    def __getattr__(self, name): return getattr(self._d, name)   # eof, needs_input, unused_data
+
+
+def _guard_zstd():
+    try: z = importlib.import_module('compression.zstd')
+    except ImportError:
+        try: z = importlib.import_module('backports.zstd')
+        except ImportError: return   # no zstd module: nothing to guard
+    if getattr(z.decompress, 'fuzz_guarded', False): return
+    real_decompress = z.decompress
+    _GuardedZstdDecompressor.real = z.ZstdDecompressor
+    def zstd_decompress(data, zstd_dict=None, options=None):   # every frame inflated first to one byte past the limit in all; then the real call, for its result and errors
+        total, rest = 0, data
+        try:
+            while rest and _limit[0] != INERT:
+                d = _GuardedZstdDecompressor.real(zstd_dict=zstd_dict, options=options); total += len(d.decompress(rest, _limit[0] + 1 - total))
+                _check_size(total, 'zstd.decompress')
+                if not d.eof: break
+                rest = d.unused_data
+        except (z.ZstdError, ValueError, TypeError): pass   # the real call raises its own error
+        return real_decompress(data, zstd_dict=zstd_dict, options=options)
+    zstd_decompress.fuzz_guarded = True
+    z.__dict__['decompress'] = zstd_decompress; z.__dict__['ZstdDecompressor'] = _GuardedZstdDecompressor
+
+
 def guard(*modules):
     """Catch the allocations a malformed size can drive before they are made: bytearray(n) in these modules, every lz4.block.decompress (its uncompressed_size is allocated up
-    front) and every zlib.decompress (its output, inflated first to one byte past the limit)"""
+    front), every zlib.decompress (its output, inflated first to one byte past the limit) and every zstd decompress (the module's decompress, and a ZstdDecompressor's
+    decompress without max_length: inflated to one byte past the limit)"""
     for m in modules: m.bytearray = _guarded_bytearray
     lz4_block = importlib.import_module('lz4.block')
     if not getattr(lz4_block.decompress, 'fuzz_guarded', False):
@@ -91,6 +131,7 @@ def guard(*modules):
             return real_zlib(data, wbits, bufsize)
         zlib_decompress.fuzz_guarded = True
         zlib.__dict__['decompress'] = zlib_decompress
+    _guard_zstd()
 
 
 class InputFile:
@@ -164,7 +205,7 @@ def run(check, data, skip=(), alarm=False):
         if any(matches(sig, k) for k in skip): return
         raise Finding(sig, ''.join(traceback.format_exception(e))) from None
     finally:
-        _limit[0] = 1 << 62
+        _limit[0] = INERT
         if alarm: signal.alarm(0); signal.signal(signal.SIGALRM, old)
 
 

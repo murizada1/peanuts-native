@@ -118,6 +118,18 @@ public final class GamePage {
     /** GameSettings.openOn (GamePagePort.at): the page opens at this area (null: the tiles) */
     public static void openAt(String key) { pending = key; }
 
+    private static String companionOf, companionLine;   // the game whose companion was read last, and what its row says
+
+    /** The game's companion was read (KitRows): its tile says what the row says */
+    static void companionSays(String titleId, String line) {
+        companionOf = titleId;
+        companionLine = line;
+        TextView t = tileLines.get(GameAreas.COMPANION);
+        if (t == null) return;
+        t.setText(line);
+        t.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     /** L1 / R1 (GamePagePort.step): the area before or after; false on the tiles; null when this page does not show */
     public static Boolean step(String titleId, int delta) {
         if (pane == null || !pane.isAttachedToWindow() || !titleId.equals(areaFor)) return null;
@@ -252,6 +264,7 @@ public final class GamePage {
         }
         View unsigned = unsignedChip(a, f);
         if (unsigned != null) PUi.add(col, unsigned, 6, PUi.wrap());
+        PUi.add(col, pnkFeedChip(a, f), 6, PUi.wrap());
         CharSequence played = dev.peanuts.launch.PlayTime.line(a, f.titleId);
         if (played != null) PUi.add(col, PUi.small(a, played), 6);
         head.addView(col, PUi.weight());
@@ -270,6 +283,7 @@ public final class GamePage {
         }
         if (got != null && got.shader != null) PUi.add(p, shaderLine(a, got.shader), 10);   // the optional shader update: one line under Play
         PUi.add(p, PcBar.updateButton(a, f.titleId), 10);   // an update the connected PC has for this game
+        PUi.add(p, pnkUpdateButton(a, f), 10);
         cover(a, f, cover, version, publisher, facts);
     }
 
@@ -366,6 +380,7 @@ public final class GamePage {
         }
         View unsigned = unsignedChip(a, f);
         if (unsigned != null) PUi.add(side, unsigned, 6, PUi.wrap());
+        PUi.add(side, pnkFeedChip(a, f), 6, PUi.wrap());
         CharSequence played = dev.peanuts.launch.PlayTime.line(a, f.titleId);
         if (played != null) {
             TextView pt = PUi.small(a, played);
@@ -376,6 +391,7 @@ public final class GamePage {
         if (whatsNew != null) PUi.add(side, whatsNew, 10);
         if (got != null && got.shader != null) PUi.add(side, shaderLine(a, got.shader), 12);   // the optional shader update: one line, not a card over the tiles
         PUi.add(side, PcBar.updateButton(a, f.titleId), 12);   // an update the connected PC has for this game
+        PUi.add(side, pnkUpdateButton(a, f), 10);
         side.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
         View pb = f.play == null ? primaryButton(a, f) : null;
         if (f.play != null) {
@@ -464,6 +480,53 @@ public final class GamePage {
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setVisibility(View.GONE);
         return t;
+    }
+
+    /** Cached .pnk feed status badge (Play-only vs rebuild-required vs newer app required); refreshes off the UI thread. */
+    private static TextView pnkFeedChip(Activity a, Facts f) {
+        TextView t = chip(a);
+        applyPnkChip(t, KitsUi.cachedEntry(f.titleId));
+        KitsUi.refreshFeedEntryAsync(a, f.titleId, entry -> {
+            if (t.isAttachedToWindow()) applyPnkChip(t, entry);
+        });
+        return t;
+    }
+
+    private static void applyPnkChip(TextView t, dev.peanuts.build.PnkFeedClient.FeedEntry entry) {
+        String badge = KitsUi.pnkHasLibraryNotice(entry) ? KitsUi.pnkImpactBadge(entry) : null;
+        if (badge == null || badge.isEmpty()) {
+            t.setVisibility(View.GONE);
+            return;
+        }
+        t.setText(badge);
+        t.setContentDescription(KitsUi.pnkImpactDetail(entry));
+        t.setVisibility(View.VISIBLE);
+    }
+
+    /** One-tap Update kit button when a compatible .pnk update is ready in the cached feed; hidden for newer-app entries. */
+    private static View pnkUpdateButton(Activity a, Facts f) {
+        Button b = PUi.button(a, "Update kit", PUi.Kind.TONAL, null);
+        b.setMinimumHeight(PUi.dp(a, 48));
+        b.setVisibility(View.GONE);
+        applyPnkUpdateButton(a, f, b, KitsUi.cachedEntry(f.titleId));
+        KitsUi.refreshFeedEntryAsync(a, f.titleId, entry -> {
+            if (b.isAttachedToWindow()) applyPnkUpdateButton(a, f, b, entry);
+        });
+        return b;
+    }
+
+    private static void applyPnkUpdateButton(Activity a, Facts f, Button b, dev.peanuts.build.PnkFeedClient.FeedEntry entry) {
+        if ((f.sheet != null && f.sheet.unknown()) || !KitsUi.pnkCanDownload(entry)) {
+            b.setVisibility(View.GONE);
+            b.setOnClickListener(null);
+            return;
+        }
+        b.setText(entry.fromFile ? "Signed kit" : entry.impact == dev.peanuts.build.PnkFeedClient.UpdateImpact.FRESH_INSTALL
+                ? "Get kit"
+                : KitsUi.pnkIsPlayOnly(entry) || entry.impact == dev.peanuts.build.PnkFeedClient.UpdateImpact.UPDATE ? "Update kit" : "Update kit (rebuild)");
+        b.setContentDescription(KitsUi.pnkImpactDetail(entry));
+        b.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> KitsUi.downloadPnkUpdate(a, entry, f.again)));
+        b.setVisibility(View.VISIBLE);
     }
 
     /** The cover: the library's copy of the game's icon (files/icons), else the one in its files; the version and publisher once read */
@@ -1144,11 +1207,6 @@ public final class GamePage {
                 String icon = GameAreas.icon(p, t, val == null ? null : val.getText(), sw == null ? null : sw.isChecked());
                 if (icon == null && area.equals(GameAreas.COMPANION) && String.valueOf(tileText(v)).startsWith("⚠")) icon = "warning";   // the pack's notice: its title is a sentence
                 if (icon != null && ((LinearLayout) v).getChildAt(0) instanceof TextView) Icons.tile((TextView) ((LinearLayout) v).getChildAt(0), icon);
-                if (area.equals(GameAreas.COMPANION) && t.equals("Dual-screen companion")) {   // the catalog read: the tile says it
-                    values.put("Companion", val == null ? "" : String.valueOf(val.getText()));
-                    TextView tl = tileLines.get(GameAreas.COMPANION);
-                    if (tl != null) { CharSequence l = line(GameAreas.COMPANION); tl.setText(l); tl.setVisibility(l == null || l.length() == 0 ? View.GONE : View.VISIBLE); }
-                }
                 return;
             }
             if (v instanceof ViewGroup && !(v instanceof HorizontalScrollView)) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) icons(((ViewGroup) v).getChildAt(i), area);
@@ -1179,7 +1237,7 @@ public final class GamePage {
                             map == null ? null : map.startsWith("As in Settings") ? "buttons as in Settings" : "own buttons");
                 }
                 case GameAreas.COMPANION:
-                    return sv("Companion");
+                    return f.titleId.equalsIgnoreCase(companionOf) ? companionLine : null;
                 case GameAreas.BUILD:
                     return f.sheet != null ? f.sheet.tileLine() : f.built ? "Rebuild, import again" : "Not built yet";
                 case GameAreas.FILES:

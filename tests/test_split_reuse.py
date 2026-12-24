@@ -265,7 +265,10 @@ class SplitReuse(unittest.TestCase):
         (fake / 'frame.py').write_text("import os\n"
                                        "def decompress(f):\n"
                                        "    if os.environ.get('FAKE_LZ4_FAIL') == '1': raise MemoryError('the decoder could not allocate its output')\n"
-                                       "    return bytes(b ^ 0x5A for b in f[7:])\n")
+                                       "    return bytes(b ^ 0x5A for b in f[7:])\n"
+                                       "class LZ4FrameDecompressor:   # unsized decodes with a bound, through this\n"
+                                       "    eof = True\n"
+                                       "    def decompress(self, f, max_length=-1): return decompress(f)[:max_length if max_length >= 0 else None]\n")
         payload = bnsh(vs(7), ps(7))
         files = dict(self.files, **{'Shader/z.cmp': struct.pack('<I', len(payload)) + bytes.fromhex('04224d18404000') + bytes(b ^ 0x5A for b in payload)})
         nup = self.nup(files)

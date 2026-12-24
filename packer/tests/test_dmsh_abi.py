@@ -27,7 +27,6 @@ ANDROID_ONLY_KINDS = ('KIND_SHARED_SPILL', 'KIND_IMG_UBO')
 BASELINE = {
     'engine/gfx/nvn/nvn_obj.h': {'0x100': 2},
     'packer/dmsh_build.py': {"'c1'": 1, "'img'": 1, "'tex'": 1, '0x100': 3},
-    'packer/cb_extent.py': {},
 }
 NUMBERS = {v for v in abi.VALUES.values() if isinstance(v, int) and v >= 0x100}   # the offsets and sizes distinctive enough to find as literals (not 8, 16, 0x20 or 128)
 C_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/|\b0[xX][0-9A-Fa-f]+\b', re.S)

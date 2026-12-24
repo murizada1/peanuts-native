@@ -76,6 +76,17 @@ ICONS = {
     # Library
     "library": [("s", rrect(3.5, 3.5, 7.5, 7.5, 2)), ("k", rrect(5.75, 5.75, 3, 3, 0.8)), ("s", rrect(13, 3.5, 7.5, 7.5, 2)),
                 ("s", rrect(3.5, 13, 7.5, 7.5, 2)), ("s", rrect(13, 13, 7.5, 7.5, 2))],
+    "shader_learn": [("s", "M13.2 5.1A7.6 7.6 0 1 0 18.9 12.6"), ("s", "M7.4 13.4A4.2 4.2 0 0 0 11 16.6"),   # Learn shaders while playing: a sphere and a spark
+                     ("k", "M17.6 2.4C18 5.2 19 6.2 21.8 6.6C19 7 18 8 17.6 10.8C17.2 8 16.2 7 13.4 6.6C16.2 6.2 17.2 5.2 17.6 2.4Z")],
+    "resize": [("s", "M14.5 4.5H19.5V9.5M19.5 4.5 14.5 9.5M9.5 19.5H4.5V14.5M4.5 19.5 9.5 14.5"), ("k", circle(12, 12, 1.9))],   # Size: out to both corners
+    "text": [("s", "M5 8V5.5H19V8M12 5.5V18.5M9 18.5H15")],   # Text size: a T
+    "sharpness": [("s", "M12 3.3 20.7 12 12 20.7 3.3 12Z"), ("k", "M12 7.4 16.6 12 12 16.6Z")],   # Sharpness: a cut stone
+    "overlay": [("s", rrect(3, 4.5, 18, 15, 2.5)), ("k", rrect(5.8, 7.3, 6.4, 2.6, 1.3)), ("s", "M6.6 13H9.5")],   # Performance overlay
+    "corner": [("s", rrect(3, 4.5, 18, 15, 2.5)), ("k", rrect(13, 7.2, 5.3, 4, 1)), ("s", "M6.2 16.3H9M6.2 16.3V13.5")],   # Style and position: a block in its corner
+    "place": [("s", rrect(3, 7.5, 18, 9, 2)), ("k", rrect(8.5, 10, 7, 4, 1)), ("s", "M9.5 4.6 12 2.2 14.5 4.6M9.5 19.4 12 21.8 14.5 19.4")],   # Position: up or down
+    "tilt": [("s", "M9.2 6.1 17.9 9.3A1.8 1.8 0 0 1 19 11.6L17.3 16.2A1.8 1.8 0 0 1 15 17.3L6.3 14.1A1.8 1.8 0 0 1 5.2 11.800L6.900 7.200A1.8 1.8 0 0 1 9.2 6.100Z"),
+             ("k", circle(12.1, 11.7, 1.8)), ("s", "M2.800 7.500A10 10 0 0 1 5.600 3.900M21.200 16A10 10 0 0 1 18.400 19.600")],   # Motion sensitivity: the device tilted
+    "edit": [("s", "M4.5 19.5 5.500 15.200 15.800 4.900A1.9 1.9 0 0 1 18.500 4.900L19.100 5.500A1.9 1.9 0 0 1 19.100 8.200L8.800 18.500Z"), ("k", "M13.200 8.900 15.100 10.800 9.300 16.600 7.400 14.700Z")],   # Edit layout
     "list": [("s", "M10 6.5H20M10 12H20M10 17.5H20"), ("k", circle(5.5, 6.5, 1.7)), ("k", circle(5.5, 12, 1.7)), ("k", circle(5.5, 17.5, 1.7))],
     # Home's views (the View button, Settings › App › Look): Grid is "library", Compact is "list"
     # Row: the chosen cover large at the left, the next ones smaller beside it
@@ -101,6 +112,9 @@ ICONS = {
     "build": [("k", "M13.1 6.6 17.4 10.9 16.3 12 12 7.7Z"), ("s", "M12.73 4.91 19.09 11.27 16.27 14.09 9.91 7.73Z"),
               ("s", "M12.9 11.1 4.8 19.2")],
     "update": [("s", "M18.36 8.78A7.5 7.5 0 1 1 11.48 5.27"), ("s", "M11.83 2.95L14.97 5.20L11.91 7.55Z"), ("f", "M11.83 2.95L14.97 5.20L11.91 7.55Z")],   # one circle, closed but for the gap before its solid, rounded head, which lies on the circle's own line
+    "sync": [("s", "M4.95 9.43A7.5 7.5 0 0 1 18.14 7.70M18.20 4.70L18.14 7.70L15.31 6.72"),
+             ("s", "M19.05 14.57A7.5 7.5 0 0 1 5.86 16.30M5.80 19.30L5.86 16.30L8.69 17.28"),
+             ("k", circle(12, 12, 1.5))],   # two opposing circular arrows with a centered kernel dot
     # a folder by what is in it (Settings › Library › Folders, Add folder): games, updates and DLC, builds; and what is done with one
     "folder_games": [("s", FOLDER), ("k", "M10.2 9.9 15.6 13.2 10.2 16.5Z")],
     "addons": [("s", FOLDER), ("k", "M12 9.3 15.3 12.6H13.1V16.4H10.9V12.6H8.7Z")],

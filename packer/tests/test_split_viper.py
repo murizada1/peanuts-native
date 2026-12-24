@@ -13,7 +13,7 @@ from pathlib import Path
 
 import lz4.block
 
-from packer.tests.test_split_gzip import REPO, ss
+from test_split_gzip import REPO, ss
 sys.path.insert(0, str(REPO / 'scripts'))
 import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 

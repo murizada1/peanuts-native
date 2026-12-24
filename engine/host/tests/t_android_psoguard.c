@@ -25,6 +25,12 @@ int main(void) {
     for (uint64_t k = 1; k < 100; k++) { for (int i = 0; i < VKPG_SLOTS; i++) f.slot[i] = k * 100 + i; m = vkpg_absorb(&f, list, m, &added); }
     CHECK(m == VKPG_SKIP_MAX, "capped at %d, got %zu", VKPG_SKIP_MAX, m);
     // the floor: stops under it; no check at 0; unknown MemAvailable never stops
+    CHECK(vkpg_warm_memory(1023, 2048, 1, 0) == VKPG_WARM_STOP, "even the first worker stops below the single-worker floor");
+    CHECK(vkpg_warm_memory(1024, 2048, 1, 0) == VKPG_WARM_RUN && vkpg_warm_memory(1024, 2048, 0, 0) == VKPG_WARM_WAIT, "one worker remains at half");
+    CHECK(vkpg_warm_memory(2047, 2048, 0, 1) == VKPG_WARM_STOP && vkpg_warm_memory(2047, 2048, 1, 1) == VKPG_WARM_STOP, "learned-only workers never wait");
+    CHECK(vkpg_warm_memory(2048, 2048, 0, 0) == VKPG_WARM_RUN, "parallel at the full threshold");
+    CHECK(vkpg_warm_memory(0, 2048, 0, 0) == VKPG_WARM_RUN && vkpg_warm_memory(512, 0, 1, 0) == VKPG_WARM_RUN, "unknown or disabled");
+
     CHECK(vkpg_low_mem(500, VKPG_MIN_AVAIL_MB), "500 MiB is under 1024");
     CHECK(!vkpg_low_mem(1024, VKPG_MIN_AVAIL_MB) && !vkpg_low_mem(6000, VKPG_MIN_AVAIL_MB), "enough memory goes on (the reports start at 6-8 GB)");
     CHECK(!vkpg_low_mem(100, 0), "floor 0 = off");

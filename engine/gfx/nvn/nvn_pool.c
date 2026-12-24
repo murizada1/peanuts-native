@@ -175,6 +175,22 @@ uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) {
     if (g) { const pool_t *o = (const pool_t *)pool; if (flags) *flags = (unsigned)o->flags; if (sparse) *sparse = o->vp != NULL; }
     pthread_mutex_unlock(&g_pl_mu); return g;
 }
+// A descriptor names storage. After a pool is recreated, the same offset must still
+// address the registered bytes. Only inspect the pool object while it is in the live table.
+int nvn_pool_registration_live(const tex_t *t, uint64_t gen) {
+    pthread_mutex_lock(&g_pl_mu);
+    plive *e = pl_find(t->pool);
+    int live = e && e->gen == gen;
+    if (e && !live && t->mem && t->L.size && t->off >= 0) {
+        const pool_t *p = e->p;
+        uint64_t off = (uint64_t)t->off;
+        live = p->mem && !(p->flags & (NVN_MEMORY_POOL_FLAGS_VIRTUAL | NVN_MEMORY_POOL_FLAGS_PHYSICAL)) &&
+            off <= p->size && t->L.size <= p->size - off &&
+            (uintptr_t)t->mem >= (uintptr_t)p->mem && (uintptr_t)t->mem - (uintptr_t)p->mem == off;
+    }
+    pthread_mutex_unlock(&g_pl_mu);
+    return live;
+}
 // Pools whose GPU address is not on a 64 KB boundary: on hardware NVN maps every pool at a GPU address aligned to the GPU's big page, here the GPU address is the storage's
 // CPU address. StandardAllocator blocks of 64 KB and more are 64 KB aligned for that (engine/host/sa_align.h); a pool counted here took its storage from elsewhere (another
 // allocator, a static buffer, a part of a larger block), and an engine that cuts it at 64 KB relative to its GPU address loses the front (Vanillaware's ring heaps). Counted, the first 8 logged

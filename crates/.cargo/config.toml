@@ -1,0 +1,15 @@
+# The crates' dependencies come from third_party/rust-vendor, which the repository carries: a build downloads nothing (peanuts-docs/development/rust.md)
+[source.crates-io]
+replace-with = "vendored-sources"
+
+# pnk-crates, a git dependency (crates/Cargo.toml), from the same folder
+[source."git+https://github.com/davdxpx/pnk-crates?rev=093ee326a8871569bec8cc9a83b7e6d9f576a301"]
+git = "https://github.com/davdxpx/pnk-crates"
+rev = "093ee326a8871569bec8cc9a83b7e6d9f576a301"
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "../third_party/rust-vendor"
+
+[net]
+offline = true

@@ -408,6 +408,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** the count is taken where `scan_blob` starts, and `main` is never read by `bigant_shaders` (it has its own readers after `scan_blob`; Tiebreak's shaders are one RomFS file). `test_monolith.py` covers both.
 - **Found on:** [Xenoblade Chronicles: Definitive Edition](../../games/0100FF500E34A000/README.md#files-and-shaders) 1.1.2 in 0.1.10 (issue #1381); Xenoblade Chronicles 2, 3 and X: Definitive Edition read standalone SLCTs the same way.
 
+### HCPS-owned SLCTs inside model files read as standalone SLCTs
+
+- **Symptom:** a full scan of a Monolith game stops Prepare with "The app could not read 18 of the game's files" (`<path>.wimdo#SLCT@… HCPS: shader exceeds program range`), 17 `/chr/obj/oj*.wimdo` files and `/monolib/shader/mirror_ball.wimdo`, even after #1477 fixed `main`.
+- **Cause:** commit `7ccb10df` added `CTL_MAGIC in d and GFX_MAGIC in d` to `scan_whole`'s prefilter for Big Ant's loose shader blob (Tiebreak). Monolith `.wimdo` model files start with `DMPA`/`DMXM` and embed multi-SLCT `HCPS` containers whose NVN controls and code pass that prefilter, so a full scan sends them to `scan_blob`. Because `d[:4]` is not `HCPS`, `scan_blob` skips `monolith_shaders` and runs the standalone `slct_shaders` loop over every `SLCT` inside the embedded `HCPS`; from the second `SLCT` onward, offsets relative to the outer `HCPS` exceed 72 and fit within the file, so `slct_shaders` misreads them as standalone `SLCT`s and aborts with `HCPS: shader exceeds program range`. Once those `SLCT`s are skipped, `bigant_shaders` also false-positives on `/chr/obj/oj050007.wimdo` (`1 of its 56 control sections paired with a code area`) because its guard only excluded `BNSH` and GLSLC blobs. On Xenoblade DE 1.1.2, `DM_SPLIT_TARGETED=1` still falls back to the full scan because the profile has no `shader_files.tsv` and 26 non-map `.wismt` files contribute 14 pairs to `shader_pairs.tsv`.
+- **Fix:** `hcps_slct_spans` records the `SLCT` byte ranges owned by valid `HCPS` containers (version 1000/1010, in-bounds sections, `SLCT` at the first table entry). `scan_blob` skips any `SLCT` inside those spans during the standalone `SLCT` pass and keeps `bigant_shaders` out of blobs carrying valid `HCPS` containers. `test_monolith.py` covers both.
+- **Found on:** [Xenoblade Chronicles: Definitive Edition](../../games/0100FF500E34A000/README.md#files-and-shaders) 1.1.2 (`v196608`) and 2.0.0 (`v262144`), regression from `7ccb10df` (0.1.10 through 0.2.0, issues #1571 and #2644). Also Xenoblade Chronicles 2 with add-ons but without the expansion archive `/aoc/1/aoc1.ard`: the targeted split is not taken, and the full scan named 25 healthy add-on files as damaged (issue #3402).
+
 ### Needle shader containers in main and GFD archives
 
 - **Symptom:** the split finds no shaders, although `main` contains NVN control sections; it reports that no data record or code-address pair identifies their code areas.
@@ -944,7 +951,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 ### iOS math mode (relaxed)
 
 - **Cause:** the translated shaders reproduce Maxwell's NaN behaviour with `isnan` selects (8,337 of 12,809 use them), and the default fast mode allows the GPU compiler to assume there is no NaN.
-- **Fix:** the iOS libraries are compiled with `-fmetal-math-mode=relaxed` (`packer/ios_metal.py`; the Vulkan and GL libraries in `vk_shaders.py` and `gl_shaders.py` too). Relaxed keeps fast math's reassociation but not that assumption.
+- **Fix:** the iOS libraries are compiled with `-fmetal-math-mode=relaxed` (`packer/ios_metal.py`; the Vulkan and GL libraries of the Mac's Vulkan and GL shader translators too; all since removed with the Apple shader tools). Relaxed keeps fast math's reassociation but not that assumption.
 - **Found on:** listed among the mechanisms first met in [Super Mario Bros. Wonder](../../games/010015100B514000/README.md); the source gives the 8,337 of 12,809 count without naming the game.
 
 ### Front end at -O1: Apple's control-flow lowering
@@ -959,7 +966,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 
 - **Symptom:** the half of Mario facing the camera's left was white (GitHub issue 72, on an iPhone).
 - **Cause:** spirv-cross writes `FMin` / `FMax` / `FClamp` as `fast::min` / `max` / `clamp`, which leave a NaN operand's result to the GPU. Maxwell's `FMNMX` returns the other operand and its saturation gives 0, as Metal's `precise::` functions (IEEE `fmin` / `fmax`) do. Plain `max` / `min` / `clamp` compile to the `fast_` intrinsics in every Metal math mode, relaxed included ([iOS math mode (relaxed)](#ios-math-mode-relaxed)). Galaxy's GX lighting normalizes light directions the game leaves at (0, 0, 0) (the key and fill lights of its characters) and takes `max(0, dot(ldir, NaN))` as the spot term: 0 on the M4 Pro with either function, so the attenuation is 1. The fill light sits at the camera's left in view space, so its terminator runs down the middle of a character facing the camera.
-- **Fix:** `dmsh_build.py` (`precise`), `vk_shaders.py` and `gl_shaders.py` write the `precise::` functions instead (every game).
+- **Fix:** `dmsh_build.py` (`precise`) and the Mac's Vulkan and GL shader translators (since removed) write the `precise::` functions instead (every game).
 - **Found on:** [Super Mario Galaxy 2](../../games/0100FD8022DAA000/README.md) (GitHub issue 72). The NVN chain had about 124,000 `fast::max`, 98,000 `fast::clamp` and 41,000 `fast::min` in [Paper Mario: The Thousand-Year Door](../../games/0100ECD018EBE000/README.md), none guarded by its `isnan` selects.
 
 ### Integer fragment outputs declared by hand
@@ -1879,16 +1886,16 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 
 ### GLSL ES 1.00 sources without a `#version` line
 
-- **Symptom:** `gl_shaders.py` failed on the captured sources: `ES shaders for SPIR-V require version 310 or higher`.
+- **Symptom:** the Mac's GL shader translator failed on the captured sources: `ES shaders for SPIR-V require version 310 or higher`.
 - **Cause:** GameMaker's runner writes each shader variant as **GLSL ES 1.00 with the version statement left out** (`attribute`, `varying`, `texture2D`, `gl_FragColor`, `precision mediump float;`), and uses `sample` as a variable name, a reserved word since ES 3.00.
-- **Fix:** `gl_shaders.py`'s `es100()` pass, run when the source has no `#version` line or says `#version 100` (that line is dropped): drop `precision <p> <t>;` lines (the pattern has to accept `\r`, the captured files mix CRLF and LF), strip `lowp`/`mediump`/`highp` (GameMaker has `#define LOWPREC lowp`, so a macro would otherwise expand to nothing useful), rename `attribute`→`in`, `varying`→`out` (vertex) / `in` (fragment), declare `out vec4 gm_FragColor;` and rename `gl_FragColor`, rename `sample`→`gm_sample`, then prepend `#version 310 es` with `precision highp float; precision highp int;`. Texture functions stay with the existing `fixups()` so the rename happens after `glslangValidator -E` and a macro cannot hide one.
+- **Fix:** the Mac's GL shader translator (since removed with the Apple shader tools) gained an `es100()` pass, run when the source has no `#version` line or says `#version 100` (that line is dropped): drop `precision <p> <t>;` lines (the pattern has to accept `\r`, the captured files mix CRLF and LF), strip `lowp`/`mediump`/`highp` (GameMaker has `#define LOWPREC lowp`, so a macro would otherwise expand to nothing useful), rename `attribute`→`in`, `varying`→`out` (vertex) / `in` (fragment), declare `out vec4 gm_FragColor;` and rename `gl_FragColor`, rename `sample`→`gm_sample`, then prepend `#version 310 es` with `precision highp float; precision highp int;`. Texture functions stay with the existing `fixups()` so the rename happens after `glslangValidator -E` and a macro cannot hide one.
 - **Found on:** [Well Dweller](../../games/0100217023F6C000/README.md) (93 run-time shaders; see its [`gl_capture.tsv`](../../games/0100217023F6C000/gl_capture.tsv)).
 
 ### Struct uniforms become member rows
 
 - **Symptom:** `uniform LightEnv { … };` failed with `uniform u_LightEnv: type LightEnv (structs are not implemented)`, so every program that used one was missing from the library.
 - **Cause:** GameMaker declares several uniform blocks as struct uniforms, and the layer's `glGetUniformLocation` compares the name the game asks for (minus a `[n]` suffix) against the table's rows, whose name field is 48 bytes — the game asks for `u_LightEnv.m_dirLights_dir` and similar dotted member names.
-- **Fix:** `gl_shaders.py` gained `uni_members()`, which walks a struct type's members and emits one row per member with the dotted name (`u:u_LightEnv.m_dirLights_dir[0]`), adding each member's offset to its parent's (the reflection gives a nested member's offset relative to its parent); arrays of structs return an error.
+- **Fix:** the Mac's GL shader translator (since removed with the Apple shader tools) gained `uni_members()`, which walks a struct type's members and emits one row per member with the dotted name (`u:u_LightEnv.m_dirLights_dir[0]`), adding each member's offset to its parent's (the reflection gives a nested member's offset relative to its parent); arrays of structs return an error.
 - **Found on:** [Well Dweller](../../games/0100217023F6C000/README.md), whose lighting programs were the missing ones.
 
 ## Pipelines and caches
@@ -2279,6 +2286,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** strip leftover `GroupNonUniform*` capabilities and dead rewritten subgroup built-in variable/decorations/entry-point interface IDs in `vka_spv_subgroup_single()`, and reuse existing `SCInput` per-vertex arrays (`gin[l]`) when `gin_sig[l] == s` in `vka_spv_gs_link()`. Verified with `spirv-val` and `engine/host/tests/t_android_spvpatch.c`.
 - **Found on:** DOOM (2016) (1.4.1, profile pending).
 
+### A literal operand keeps a dead subgroup built-in in the single-lane rewrite
+
+- **Symptom:** (Android, a stage the device has no subgroup operations for, such as the Adreno 650's fragment stage) some modules `vka_spv_subgroup_single` rewrote fail `spirv-val`: `Operand 3 of Decorate requires one of these capabilities: Kernel GroupNonUniform SubgroupBallotKHR` on `OpDecorate ... BuiltIn SubgroupLocalInvocationId`. No effect seen: the drivers tried (Turnip, Qualcomm's) accept such modules, and a stricter driver or a validation layer would refuse them.
+- **Cause:** to decide whether a rewritten built-in variable is still used, the rewrite looked at every word of each function-body instruction other than loads and access chains, literals included. A literal that equals the variable's id (an `OpCompositeExtract` index, an `OpExtInst` instruction number, a switch case) kept the variable and its decorations, while the `GroupNonUniform*` capabilities they need went, since no subgroup instruction was left.
+- **Fix:** general (`engine/gfx/vk_android/vka_spvpatch.c` `vka_spv_subgroup_single`): only id operands count, read by the grammar's operand layouts (`vka_spv_ids`), and a built-in that does stay (one copied to a function variable, say) keeps the capabilities its decoration needs. Checks: `t_android_spvpatch`, a pixel shader whose extract index equals its built-in's id and one that copies the built-in, both valid after the rewrite (both invalid before).
+- **Found on:** [BALL x PIT](../../games/010086A022444000/README.md) (library `v-67daf7a35f16`): 165 of its 2,554 pixel shaders with subgroup operations, on a Retroid Pocket Flip 2 (Adreno 650), GitHub issue #3122.
+
 ### Valid compute SPIR-V rejected by Qualcomm's pipeline compiler
 
 - **Symptom:** `vkCreateComputePipelines` returns `-13` on a module that passes `spirv-val --target-env vulkan1.3`. The compute dispatch cannot run.
@@ -2388,6 +2402,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Symptom:** Android's low-memory killer terminates the `:pack` process during `shader_split.py` on 8 GB devices when splitting large titles, both on fresh runs and when resuming from `DM_SPLIT_RESUME`.
 - **Cause:** `ScanCache._open()` and `ScanCache.flush()` retained every flushed `.pkl` payload in `ScanCache.have` in memory, `pooled()` submitted all batches at once and buffered every completed batch in `kept`/`out`, and `split_tables()` accumulated every raw job result in `results` before deduplicating into `keys`.
 - **Fix:** `ScanCache` (`packer/shader_split.py`) keeps only `{job_idx: None}` in `have` and `{job_idx: pkl_path}` in `on_disk`, loading `.pkl` files on demand (and at most once per `.pkl` file via `cached_all()` when resuming on the buffered `pn` path). `pooled()` accepts a `sink` callback for non-`pn` stages (`big` archives, `main`, Unity `defer`, `dumps`, and `PN_REUSE=0` / `Stale` fallback), bounding `len(futures) + len(ready)` and draining in job order straight into `split_tables()`'s incremental `consume()` deduplicator. The second pass over Unity files without type trees (`defer` in `split_tables()`) hands each file's result to `consume()` as it comes, inside the pool, instead of collecting every result first.
+- **Writing a checkpoint:** `ScanCache.flush()` used to keep the serialized batch beside the scan results and read the first batch back from that copy. Write the results straight to the temporary file instead. Read the first one back through `ResultUnpickler` before the rename. With one 639 MiB batch from Overcooked! All You Can Eat 1.0.12, peak RSS in a fresh Linux process went from 2,099 to 1,462 MiB for the first write and from 1,439 to 802 MiB for a later write. Both files matched the previous writer byte for byte.
 - **Check:** `python3 -m unittest packer/tests/test_split_resume.py tests/test_split_reuse.py packer/tests/test_split_spill.py packer/tests/test_shader_split_progress.py`.
 - **Found on:** large archive and plain-RomFS titles reported in #1439 (synthetic 150 × 8 MiB archive split: main-process peak 1,223 MiB → 174 MiB; Pokémon Sword `PN_REUSE=0` fresh split: 1,887 MiB → 878 MiB, outputs byte-identical).
 

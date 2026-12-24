@@ -1,4 +1,5 @@
 """scripts/pr_ready.py: the mechanical rules a pull request is sent back for, checked on made-up repositories (no game data)."""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -183,6 +184,52 @@ class PrReady(unittest.TestCase):
             self.assertIn(p, must)
         self.assertNotIn('t_x.c', must)   # a test may quote what it rejects: a warning
         self.assertIn('t_x.c:1: an em dash in test', out)
+
+    def vendored_zerofg(self, text, row_text=None):
+        """third_party/zerofg/src/a.cc with text, and its manifest row with the SHA-256 of row_text (default: text)"""
+        digest = hashlib.sha256((text if row_text is None else row_text).encode()).hexdigest()
+        self.write('third_party/zerofg/src/a.cc', text)
+        self.write('third_party/zerofg/ZEROFG.sha256', f'# zerofg {"1" * 40} v1.3.0\n{digest}  src/a.cc\n')
+        self.write('third_party/zerofg/PEANUTS.md', '# ZeroFG\n')
+
+    def test_vendored_folder_matching_its_manifest(self):
+        # (a) a file of a named vendored folder whose blob matches its manifest row, with the manifest and PEANUTS.md: no must fix
+        self.vendored_zerofg('int a;\n')
+        self.commit('zerofg as released')
+        code, must, out = self.run_it()
+        self.assertNotIn('third_party/zerofg', must)
+
+    def test_vendored_folder_with_a_wrong_hash(self):
+        # (b) the same file changed after its row was written: must fix, naming the manifest
+        self.vendored_zerofg('int a; // patched\n', row_text='int a;\n')
+        self.commit('zerofg patched')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn('third_party/zerofg/src/a.cc: its SHA-256 is not the one third_party/zerofg/ZEROFG.sha256 lists', must)
+        self.assertNotIn('ZEROFG.sha256:', must)
+        self.assertNotIn('PEANUTS.md', must)
+
+    def test_vendored_folder_file_not_in_its_manifest(self):
+        self.vendored_zerofg('int a;\n')
+        self.write('third_party/zerofg/src/extra.cc', 'int b;\n')
+        self.commit('zerofg with an extra file')
+        self.assertIn('third_party/zerofg/src/extra.cc: not in third_party/zerofg/ZEROFG.sha256', self.run_it()[1])
+
+    def test_unnamed_third_party_folder_stays_must_fix(self):
+        # (c) a folder not in VENDORED_FOLDERS: still must fix
+        self.write('third_party/newlib/x.c', 'int x;\n')
+        self.commit('a new library')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn('third_party/newlib/x.c: nothing under third_party/', must)
+
+    def test_third_party_index_row_is_a_warning(self):
+        # (d) our own index of third_party/: a warning, not a must fix
+        self.write('third_party/README.md', '| `zerofg/` | ZeroFG | 1.3.0 |\n')
+        self.commit('an index row')
+        code, must, out = self.run_it()
+        self.assertNotIn('third_party/README.md', must)
+        self.assertIn('vendored: third_party/README.md: the third_party index changed', out)
 
     def test_vendored_library_keeps_its_upstream_text(self):
         # a library imported under third_party/ stays byte for byte as released, dashes in its comments too; our own code beside it does not

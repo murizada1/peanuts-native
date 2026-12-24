@@ -78,7 +78,7 @@ static void wimg_free(void *p) { wimg *w = p; vk.vkDestroyImageView(V.dev, w->vi
 // is NaN). Returns 2 when it was made now (the history starts again), 1 when it was there, 0 on failure. The old one goes once the GPU is past it
 static int wimg_get(VkCommandBuffer cb, wimg *w, uint32_t width, uint32_t height) {
     if (w->img && w->w == width && w->h == height) return 1;
-    if (w->img) { wimg *o = malloc(sizeof *o); if (o) { *o = *w; vka_after(vka_fence_last(), wimg_free, o); } }
+    if (w->img) { wimg *o = malloc(sizeof *o); if (o) { *o = *w; vka_after(vka_retire_fence(), wimg_free, o); } }
     memset(w, 0, sizeof *w);
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {width, height, 1}, .mipLevels = 1, .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};

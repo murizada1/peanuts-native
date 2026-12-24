@@ -171,9 +171,10 @@ public final class LibrarySettings {
             besideRow.view.setOnClickListener(v -> besideRow.toggle.toggle());
             card.addView(besideRow.view);
         }
-        companionsRow = new PUi.Setting(a, "🖥️", "Dual-screen companions", Haptics.on(Haptics.Word.TICK, v -> a.startActivity(new Intent().setClassName(a.getPackageName(), "dev.peanuts.companion.CatalogActivity"))))
+        companionsRow = new PUi.Setting(a, "", "Companions", Haptics.on(Haptics.Word.TICK, v -> KitsPage.open(a, true)))
                 .chevron(a);
         card.addView(companionsRow.view);
+        // Companions (KitsPage; SettingsSections puts the row under App › For your games, beside Build kits)
         // Your own Miis, which games list as the console's (dev.peanuts.mii.MiiActivity, DM_MII_DB)
         card.addView(new PUi.Setting(a, "🙂", "Miis", Haptics.on(Haptics.Word.TICK, v -> a.startActivity(new Intent().setClassName(a.getPackageName(), "dev.peanuts.mii.MiiActivity"))))
                 .value("Make your own Miis for games").chevron(a).view);
@@ -208,10 +209,10 @@ public final class LibrarySettings {
                 .toggle(a, PeanutsPrefs.betaUpdates(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.betaUpdates(a, on); UpdatePage.betaChanged(a, on); });
         beta.view.setOnClickListener(v -> beta.toggle.toggle());
         card.addView(beta.view);
-        // Build kits (dev.peanuts.build.Kits; SettingsSections puts the row under App › Updates): only an APK that downloads them has the row. An APK that brings
-        // them and takes newer mod kits only has the row Mod kits in its place
-        if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));
-        else if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));
+        // Build kits (dev.peanuts.build.Kits, PnkFeedClient; SettingsSections puts the row under App › Updates):
+        // always show Build kits for the .pnk feed and local imports, while keeping Mod kits intact on bundled builds
+        if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));
+        card.addView(KitsUi.row(a));
         // Smooth Experience (dev.peanuts.smooth; SettingsSections puts the row under App › Extras): its switch (on by default), and right under it, while it is on, one switch
         // per thing it takes away (SmoothItems, all on by default), in a tinted block set in under the switch's title, so they read as its parts. The block
         // is not a row of its own: SettingsPage carries it with the row it follows
@@ -274,9 +275,7 @@ public final class LibrarySettings {
     }
 
     private static CharSequence companionsValue(Activity a) {
-        String base = dev.peanuts.companion.Companion.hasSecondDisplay(a)
-                ? "Pages made for one game that show on the second screen while you play, like its map or items. Install, update or remove them."
-                : "Pages made for one game that show beside it or from the in-game menu while you play, like its map or items. Install, update or remove them.";
+        String base = dev.peanuts.companion.Companion.hasSecondDisplay(a) ? "Pages for your games on the second screen" : "Pages for your games beside them, or in the in-game menu";
         return PeanutsPrefs.developerReadout(a) ? PUi.joined(base, "developer readout on (long press to turn off)") : base;
     }
 
@@ -444,6 +443,7 @@ public final class LibrarySettings {
     public static boolean result(Activity a, int request, int result, Intent data) {
         if (BuildLogUi.result(a, request, result, data)) return true;   // Share build log's Save to a folder (REQ_SAVE 71)
         if (PackImportUi.result(a, request, result, data)) return true;   // the game sheet's Import pack… (72, 73)
+        if (KitFile.result(a, request, result, data)) return true;       // Import a file (97)
         if (KitImportUi.result(a, request, result, data)) return true;   // Use a kit file… (91)
         if (dev.peanuts.mods.CheatImportUi.result(a, request, result, data)) return true;   // Mods & Cheats' Add (83, 84 when it started the pick) and a source's Save as a ZIP (93)
         if (request == ThemePage.REQUEST) { if (result == Activity.RESULT_OK) ThemePage.recreate(a); return true; }   // a theme was chosen: Settings comes back in it (87)

@@ -53,12 +53,13 @@ class Memu(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
     def test_mesh_skip_formats_keys_only_when_enabled(self):
         source = (VKA / 'vka_draw.c').read_text()
-        start = source.index('{ const char *sk = getenv("DM_VK_DRAW_SKIP_KEY")')
+        start = source.index('{ const char *sk = VKA_ENV_STR("DM_VK_DRAW_SKIP_KEY")')
         code = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define VKA_ENV_STR(k) ({ const char *e_ = getenv(k); e_ && *e_ ? e_ : NULL; })   // (vka.h: the live value; the environment here)
 static int formats, g_skipped;
 #define snprintf(...) (formats++, snprintf(__VA_ARGS__))
 static int draw(unsigned long long key) {   // (draw_shaders: a skipped draw returns 0)

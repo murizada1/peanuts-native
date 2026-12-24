@@ -126,6 +126,26 @@ class Worker(Env):
         self.assertIn("k.startswith('DM_SPLIT_')", (REPO / 'engine/peanuts/reuse/split_reuse.py').read_text(encoding='utf-8'), 'split_reuse keys every DM_SPLIT_ variable')
         self.assertIn("'decoder\\tooz\\n' if ooz", (TOOLS / 'ue_ondevice.py').read_text(encoding='utf-8'), 'archives ooz decoded are not reused by the game decoder\'s split')
 
+    def test_ue_archives_of_other_tools_not_reused(self):   # decoded archives are reused only by the same uepak.py, ue_ondevice.py and ooz_split.py
+        import shutil, ue_ondevice, uepak
+        romfs = self.tmp / 'romfs'; romfs.mkdir(); (romfs / 'pakchunk0-Switch.pak').write_bytes(b'pak')
+        other = self.tmp / 'other'; other.mkdir()
+        for f in ('uepak.py', 'ue_ondevice.py', 'ooz_split.py'): shutil.copy(TOOLS / f, other / f)
+        with open(other / 'uepak.py', 'a') as f: f.write('\n# a reader of another version\n')
+        out = self.tmp / 'ue_shaders'
+        def decode():
+            with mock.patch.object(uepak, 'io_shader_tocs', return_value=[]), mock.patch.object(uepak, 'job', side_effect=RuntimeError('decoded again')):
+                return ue_ondevice.decode(str(romfs), 'unused-main', str(out))
+        out.mkdir()
+        for name, here in (('older tools', other), ('this version', None)):
+            with mock.patch.object(ue_ondevice, 'HERE', str(here or TOOLS)): st = ue_ondevice.stamp(str(romfs)) + ue_ondevice.tools_line()
+            (out / 'stamp').write_text(st)
+            with self.subTest(name):
+                if here: self.assertRaisesRegex(RuntimeError, 'decoded again', decode)
+                else: self.assertEqual(decode(), str(out))
+        (out / 'stamp').write_text(ue_ondevice.stamp(str(romfs)))   # a folder an APK before the tools line decoded
+        self.assertRaisesRegex(RuntimeError, 'decoded again', decode)
+
 
 class Fallback(Env):
     """shader_split.main with split_once, the comparison and the writing stood in for"""

@@ -13,7 +13,7 @@
 #include <string.h>
 
 #define PN_SW_MAX 4096
-#define PN_SW_AGE_MAX 8
+#define PN_SW_AGE_MAX 24
 static const char PN_SW_MAGIC[8] = {'P', 'N', 'S', 'W', 'H', 'O', 'T', '1'};
 typedef struct { char magic[8]; uint32_t n, layout; uint64_t lib; } pn_sw_hdr;
 typedef struct { uint64_t h; uint8_t age, pad[7]; } pn_sw_ent;
@@ -32,12 +32,12 @@ static inline int pn_sw_set_add(uint64_t **set, size_t *cap, size_t *n, uint64_t
     (*set)[j] = h; (*n)++;
     return 1;
 }
-static inline int pn_sw_set_has(const uint64_t *set, size_t cap, uint64_t h) {
-    if (!cap) return 0;
+static inline size_t pn_sw_set_at(const uint64_t *set, size_t cap, uint64_t h) {   // its slot, cap when it is not in the set
     h |= 1;
-    for (size_t j = h & (cap - 1); set[j]; j = (j + 1) & (cap - 1)) if (set[j] == h) return 1;
-    return 0;
+    if (cap) for (size_t j = h & (cap - 1); set[j]; j = (j + 1) & (cap - 1)) if (set[j] == h) return j;
+    return cap;
 }
+static inline int pn_sw_set_has(const uint64_t *set, size_t cap, uint64_t h) { return pn_sw_set_at(set, cap, h) < cap; }
 
 // A file's bytes: NULL and *out (malloc'd, NULL when empty), *n, *lib; else why it is not used (*out NULL, *n 0)
 static inline const char *pn_sw_parse(const uint8_t *d, size_t len, uint32_t layout, pn_sw_ent **out, size_t *n, uint64_t *lib) {
@@ -70,14 +70,14 @@ static inline size_t pn_sw_merge(const uint64_t *run, size_t runcap, const pn_sw
     return n;
 }
 
-// The prewarm's order (vka_pso.c pw_start): n records, the first nm of them mesh records (one thread takes those first); hot[i] = record i is one the runs before used.
-// Writes order (the indices: in each of the two parts the hot ones first, the list's order kept; with only, the hot ones alone) and mark (1 where order holds a hot one),
+// The prewarm's order (vka_pso.c pw_start): n records, the first nm of them mesh records (one thread takes those first); hot[i] = 1 + the runs since record i was used, 0 one
+// no run used. Writes order (the indices: in each of the two parts the hot ones first, the youngest first and in the list's order; with only, the hot ones alone) and mark (hot, by order),
 // moves *nm to the mesh part's new size. Returns the new count; *hot_n the hot ones
 static inline uint32_t pn_sw_order(const uint8_t *hot, uint32_t n, uint32_t *nm, int only, uint32_t *order, uint8_t *mark, uint32_t *hot_n) {
     uint32_t o = 0, h = 0, m = *nm < n ? *nm : n;
     for (int part = 0; part < 2; part++) {
         uint32_t a = part ? m : 0, b = part ? n : m;
-        for (uint32_t i = a; i < b; i++) if (hot[i]) { mark[o] = 1; order[o++] = i; h++; }
+        for (unsigned age = 1; age <= PN_SW_AGE_MAX + 1; age++) for (uint32_t i = a; i < b; i++) if (hot[i] == age) { mark[o] = hot[i]; order[o++] = i; h++; }
         if (!only) for (uint32_t i = a; i < b; i++) if (!hot[i]) { mark[o] = 0; order[o++] = i; }
         if (!part) *nm = o;
     }

@@ -5,7 +5,7 @@ component enabled in the SPH's OmapTargets (word 18), a component in its own slo
 passes (OmapTargets 0x100, 0x30, 0x10f, 0x3f) write their depth to R5 or R9 and the count read R2, R3, R6 or R7
 (peanuts-docs/reference/shaders.md#a-pixel-shader-with-partial-colour-masks-wrote-the-wrong-depth). Each program moves i + 0.5 into Ri, so the constant stored to the depth names
 the register (the method of Swap2-Native's test of the same name, MIT). Needs DMSH_TEST_XLATE (the translator) like the other translator tests."""
-import json, os, re, struct, subprocess, tempfile, unittest
+import json, os, re, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -43,6 +43,7 @@ class DepthRegister(unittest.TestCase):
             r = subprocess.run([os.environ['DMSH_TEST_XLATE'], str(work / 'jobs.json'), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue((work / 'k.spv').exists(), r.stdout + r.stderr)
+            if sys.platform != 'darwin': self.skipTest('the in-repo spirv-cross is a Mac program')   # the translator ran; turning its SPIR-V into MSL needs macOS
             r = subprocess.run([str(TOOLS / 'spirv_cross_bin/spirv-cross'), '--msl', '--msl-version', '20300', str(work / 'k.spv')], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             m = re.findall(r'gl_FragDepth = ([-0-9.e]+)', r.stdout)

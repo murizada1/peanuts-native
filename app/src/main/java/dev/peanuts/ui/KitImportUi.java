@@ -1,20 +1,23 @@
 package dev.peanuts.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Locale;
 
 import dev.peanuts.build.Kits;
+import dev.peanuts.build.PnkStore;
 
 /**
- * Use a kit file… (peanuts-docs/development/BUILD-KITS.md): the system's file picker for a build kit's or a mod kit's .zip, for a phone without internet. The file is taken only when a
- * manifest the app trusts names its SHA-256 (Kits.importFile), off the UI thread. The pick comes back through MainActivity.onActivityResult →
- * LibrarySettings.result → {@link #result}.
+ * Use a kit file… (peanuts-docs/development/BUILD-KITS.md): the system's file picker for a `.pnk` kit archive or legacy build/mod kit `.zip`,
+ * for a phone without internet. A `.pnk` kit goes the way of Import a file ({@link KitFile}); a `.zip` one through `Kits.importFile`. The pick comes back through MainActivity.onActivityResult → LibrarySettings.result → {@link #result}.
  */
 public final class KitImportUi {
     private KitImportUi() {}
@@ -33,6 +36,9 @@ public final class KitImportUi {
         catch (android.content.ActivityNotFoundException e) { after = null; Toasts.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); end(); }
     }
 
+    /** Opens the file picker for a kit of one game (null: of any): Import a file's own way (KitFile) */
+    public static void pickPnk(Activity a, String expectedTitleId, Runnable afterInstalled) { KitFile.pick(a, false, expectedTitleId, afterInstalled); }
+
     private static void end() { Runnable r = ended; ended = null; if (r != null) r.run(); }
 
     /** LibrarySettings.result: true when the request was this picker's */
@@ -42,18 +48,62 @@ public final class KitImportUi {
         after = null;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) { end(); return true; }
         Uri u = data.getData();
+        String file = displayName(a, u);
+        if (PnkStore.isRejectedRawProfileName(file)) {
+            showRawProfileRejected(a, KitImportUi::end);
+            return true;
+        }
+        if (PnkStore.isPnkFileName(file)) {
+            KitFile.take(a, u, () -> { if (then != null) then.run(); end(); });
+            return true;
+        }
+        boolean explicitZip = file != null && file.toLowerCase(Locale.ROOT).endsWith(".zip");
         new Thread(() -> {
             String error = null;
             Kits.Taken taken = null;
-            try (InputStream in = a.getContentResolver().openInputStream(u)) {
-                if (in == null) throw new IOException("This file could not be opened.");
-                taken = Kits.importFile(a, in);
-            } catch (IOException | SecurityException e) {
-                error = e.getMessage() == null ? "This file could not be read." : e.getMessage();
-            } catch (RuntimeException e) {   // a provider's or a broken file's own failure: said, never the end of the app
-                error = "This file could not be read.";
+            if (!explicitZip) {
+                Context app = a.getApplicationContext();
+                File staged = new File(PnkStore.stagingDir(app), "import-" + System.nanoTime() + ".tmp");
+                try {
+                    try (InputStream in = a.getContentResolver().openInputStream(u)) {
+                        if (in == null) throw new IOException("This file could not be opened.");
+                        PnkStore.stageStream(in, staged, PnkStore.MAX_PNK_BYTES);
+                    }
+                    if (PnkStore.isRawProfileMagic(staged)) {
+                        PnkStore.deleteQuietly(staged);
+                        a.runOnUiThread(() -> {
+                            if (a.isFinishing() || a.isDestroyed()) { end(); return; }
+                            showRawProfileRejected(a, KitImportUi::end);
+                        });
+                        return;
+                    }
+                    if (PnkStore.isPnkArchive(staged)) {
+                        a.runOnUiThread(() -> KitFile.take(a, u, () -> { if (then != null) then.run(); end(); }));   // a .pnk under another name
+                        return;
+                    }
+                    try (InputStream in = new FileInputStream(staged)) {
+                        taken = Kits.importFile(a, in);
+                    }
+                } catch (IOException | SecurityException e) {
+                    android.util.Log.w("peanuts", "kit import failed: " + e);
+                    error = e.getMessage() == null ? "This file could not be read." : e.getMessage();
+                } catch (RuntimeException e) {   // a provider's or a broken file's own failure: said, never the end of the app
+                    android.util.Log.w("peanuts", "kit import failed: " + e);
+                    error = "This file could not be read.";
+                } finally {
+                    PnkStore.deleteQuietly(staged);
+                }
+            } else {
+                try (InputStream in = a.getContentResolver().openInputStream(u)) {
+                    if (in == null) throw new IOException("This file could not be opened.");
+                    taken = Kits.importFile(a, in);
+                } catch (IOException | SecurityException e) {
+                    error = e.getMessage() == null ? "This file could not be read." : e.getMessage();
+                } catch (RuntimeException e) {   // a provider's or a broken file's own failure: said, never the end of the app
+                    error = "This file could not be read.";
+                }
             }
-            String why = error, file = displayName(a, u);
+            String why = error;
             boolean checked = taken != null && taken.checked;
             Kits.Taken got = taken;
             dev.peanuts.build.ModKits.Kit mod = taken == null ? null : taken.mod;
@@ -74,6 +124,29 @@ public final class KitImportUi {
             });
         }, "kit-import").start();
         return true;
+    }
+
+    private static void showRawProfileRejected(Activity a, Runnable onDone) {
+        Feel.refused(a);
+        Sheet s = new Sheet(a).setTitle("Kit file not used")
+                .setMessage("Pick a .pnk kit archive. Raw profile.bin files are compiled automatically inside the app.")
+                .setPositiveButton("OK", null);
+        if (onDone != null) s.setOnDismissListener(d -> onDone.run());
+        s.show();
+    }
+
+    /** What the player reads when a kit is not used: the library's own reason (pnk's error message), with a word of what to do for the few that need one */
+    static String userErrorMessage(String code, String message, Throwable error) {
+        if ("native_unavailable".equals(code)) return "This app build cannot read .pnk kits.";
+        if ("tier_gate".equals(code)) return "This kit is not signed.";
+        if ("needs_newer_app".equals(code)) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("newer app, (\\d[\\w.-]*) or later").matcher(message == null ? "" : message);   // (pnk-crates' sentence)
+            return "This kit needs " + (m.find() ? "Peanuts Native " + m.group(1) + " or newer" : "a newer app") + ". Update the app, then try again.";
+        }
+        if (message != null && !message.trim().isEmpty()) return "This kit was not used: " + message.trim();
+        if (error instanceof SecurityException) return "The app could not read the selected file.";
+        if (error instanceof IOException) return "This file could not be read or opened.";
+        return "This kit file could not be used.";
     }
 
     /**

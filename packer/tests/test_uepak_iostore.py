@@ -255,4 +255,32 @@ class IoStore(unittest.TestCase):
         self.assertNotEqual(src_path.stat().st_ino, (out_copy / name).stat().st_ino)
         self.assertEqual((out_copy / name).read_bytes(), src_path.read_bytes())
 
+
+class DirectoryIndex(unittest.TestCase):   # Toc.names: the container's directory index, whose lists link by index
+    NONE = 0xffffffff
+
+    def names(self, dirs, files, strs):
+        def fstr(s): b = s.encode() + b'\0'; return struct.pack('<i', len(b)) + b
+        d = fstr('../../../') + struct.pack('<i', len(dirs)) + b''.join(struct.pack('<4I', *r) for r in dirs)
+        d += struct.pack('<i', len(files)) + b''.join(struct.pack('<3I', *r) for r in files) + struct.pack('<i', len(strs)) + b''.join(map(fstr, strs))
+        t = object.__new__(uepak.Toc); t.dir_index = d; t.path = 'x.utoc'
+        return t.names()
+
+    def test_paths(self):   # root (no name) -> Game -> a.bin, b.bin
+        N = self.NONE
+        self.assertEqual(self.names([(N, 1, N, N), (0, N, N, 0)], [(1, 1, 7), (2, N, 9)], ['Game', 'a.bin', 'b.bin']), {7: 'Game/a.bin', 9: 'Game/b.bin'})
+
+    def test_lists_that_link_back_are_refused(self):   # each would never end
+        N = self.NONE
+        for name, dirs, files in (('file links to itself', [(N, N, N, 0)], [(0, 0, 0)]),
+                                  ('directory sibling links back', [(N, 1, N, N), (0, N, 1, N)], []),
+                                  ('child links to the root', [(N, 1, N, N), (0, 0, N, N)], [])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'twice'): self.names(dirs, files, ['a.bin'])
+
+    def test_index_out_of_range_is_refused(self):
+        N = self.NONE
+        for name, dirs, files in (('directory', [(N, 5, N, N)], []), ('file', [(N, N, N, 3)], [(0, N, 0)]), ('string', [(N, N, N, 0)], [(4, N, 0)])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'of 1'): self.names(dirs, files, ['a.bin'])
+
+
 if __name__ == '__main__': unittest.main()

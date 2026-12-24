@@ -1,5 +1,6 @@
 // The NVN → Vulkan replay on Android: what the launcher calls (peanuts-docs/development/android/PORTING.md "NVN → Vulkan replay").
 #pragma once
+#include <stddef.h>   // size_t (nxhost_env_str)
 #include <stdint.h>
 
 struct ANativeWindow;
@@ -32,8 +33,15 @@ __attribute__((visibility("default"))) int nxhost_fps(float *out, int n);
 // Frame generation (Lossless Scaling's LSFG, vka_framegen.c): on / off, images per game frame (2..4), a target output rate (0 = the fixed multiplier), the optical flow's
 // resolution in % of the game's (0 = auto: 100 %), taken from the next frame. The status: 0 off, 1 generating, 2 on and not generating, -1 unavailable; buf gets the reason
 __attribute__((visibility("default"))) void nxhost_framegen_set(int on, int multiplier, int target_rate, int flow_pct);
+// The in-game panel's settings: nxhost_framegen_set, and kept by live control (vka_ctl.c) so that a DM_LSFG* control line changes only the settings it names
+__attribute__((visibility("default"))) void nxhost_framegen_request(int on, int multiplier, int target_rate, int flow_pct);
+// A switch as live control sees it (vka_ctl.c: an "env KEY=VALUE" line sets it here, never in the process environment): 1 = set and not empty, out holds it
+__attribute__((visibility("default"))) int nxhost_env_str(const char *key, char *out, size_t n);
 __attribute__((visibility("default"))) int nxhost_framegen_status(char *buf, int n);
 __attribute__((visibility("default"))) int nxhost_framegen_enabled(void);   // requested state, independent of rendering warm-up
+// The frame generator running ("lsfg", "zerofg"; "" none yet or none could run), and a choice made in game ("lsfg", "zerofg", "auto"): taken at the next game frame
+__attribute__((visibility("default"))) const char *nxhost_framegen_backend(void);
+__attribute__((visibility("default"))) void nxhost_framegen_backend_set(const char *name);
 // Where the letterboxed picture sits in the window's free space, never scaled or cropped: x 0 = left, 1 = right; y 0 = top, 1 = bottom (as the user sees it); 0.5 = centred,
 // the default. Taken from the next present; values outside 0..1 are clamped
 __attribute__((visibility("default"))) void nxhost_picture_place(float x, float y);

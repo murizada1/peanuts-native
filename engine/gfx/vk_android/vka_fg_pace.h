@@ -61,3 +61,11 @@ static inline vka_fg_pace_out vka_fg_pace_step(lsfg_pacer *pacer, uint64_t *coun
     }
     return o;
 }
+
+// A fence wait in steps that stops once the GPU is hung (vka_framegen.c, as vka_present.c present_one's loop): a hung GPU on these drivers may never signal the fence
+// nor report a lost device. wait(arg) is one step (vkWaitForFences with a 100 ms timeout); the result is its last one, `timeout` when the wait gave up on a hang
+static inline int vka_fg_wait_bounded(int (*wait)(void *), int (*hung)(void), void *arg, int timeout) {
+    int r;
+    while ((r = wait(arg)) == timeout && !hung()) {}
+    return r;
+}

@@ -19,7 +19,7 @@ import java.util.Map;
  * A game without a profile here cannot run in this APK (its host has no profile for it): the launcher says so instead of starting it.
  * No Android classes: the JVM test (app/src/jvmtest) runs it on the Mac.
  */
-final class Profile {
+public final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
@@ -492,6 +492,8 @@ final class Profile {
 
     /** Whether any game of this APK has Game resolution (Settings shows its default only then) */
     static boolean anyResolution() { for (Profile p : all()) if (p.hasResolution()) return true; return false; }
+    /** Whether any game here lets the host steer its dynamic resolution (drs): without one, Settings has no default to offer (GitHub #3484) */
+    static boolean anyDrs() { for (Profile p : all()) if (p.drs) return true; return false; }
 
     Profile(String titleId, String name, int shaderTotal, String shaderInputs, String builds, String reqs, String status) {
         this.reqs = reqs;
@@ -574,6 +576,9 @@ final class Profile {
         if (all == null) all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
         return all;
     }
+
+    /** Reads the table again at the next all(): a .pnk kit installed or removed since (PnkStore) adds or drops its game without a restart of the app */
+    public static synchronized void reload() { all = null; }
 
     // which of the merged table's games the APK's own table lacks (a build kit added it: Kits.overlay). The APK's table is read here on purpose,
     // as the one list of what this APK itself carries; everything else reads the merged table (all)

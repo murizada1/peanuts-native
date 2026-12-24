@@ -54,6 +54,10 @@ public final class FrameStatsJvmTest {
         check(FrameStats.batteryLevel(30f) == 0 && FrameStats.batteryLevel(42f) == 0 && FrameStats.batteryLevel(Float.NaN) == 0, "bat: normal up to 42");
         check(FrameStats.batteryLevel(42.5f) == 1 && FrameStats.batteryLevel(45f) == 1, "bat: yellow above 42 up to 45");
         check(FrameStats.batteryLevel(45.5f) == 2, "bat: red above 45");
+        check(FrameStats.batteryText(true, 36f, 85).equals("36° 85%"), "bat: show a normal temperature when selected");
+        check(FrameStats.batteryText(true, Float.NaN, 85).equals("85%"), "bat: missing temperature");
+        check(FrameStats.batteryText(false, 36f, 85).isEmpty(), "bat: hidden when off and cool");
+        check(FrameStats.batteryText(false, 44f, 85).equals("44°"), "bat: only the warning when off and hot");
         check(FrameStats.ramLevel(50, 100, false) == 0 && FrameStats.ramLevel(85, 100, false) == 0, "ram: normal up to 85 %");
         check(FrameStats.ramLevel(86, 100, false) == 1, "ram: yellow above 85 %");
         check(FrameStats.ramLevel(10, 100, true) == 2 && FrameStats.ramLevel(10, 100, false) == 0, "ram: red when low memory");
@@ -66,6 +70,11 @@ public final class FrameStatsJvmTest {
         check(FrameStats.gpuText(11.24f, true, -1, 0).equals("11.2 ms"), "gpu: zero clock ignored");
         check(FrameStats.gpuText(-1f, false, 82, 587).equals("82% 587M"), "gpu: load and clock only");
         check(FrameStats.gpuText(-1f, false, -1, -1).isEmpty(), "gpu: nothing readable");
+        // frame generation's rate names the generator the host runs; an older host names none
+        check(FrameStats.fgRate("ZeroFG", 30.2f, 59.8f).equals("ZeroFG 30→60"), "fg: ZeroFG");
+        check(FrameStats.fgRate("LSFG", 30f, 90f).equals("LSFG 30→90"), "fg: LSFG");
+        check(FrameStats.fgRate(null, 30f, 60f).equals("30→60"), "fg: no name");
+        check(FrameStats.fgRate("", 30f, 60f).equals("30→60"), "fg: empty name");
         System.out.println("ok");
     }
 }

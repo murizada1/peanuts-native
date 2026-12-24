@@ -298,7 +298,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     if (!R || R->rw != rw || R->rh != rh || R->uw != uw || R->uh != uh || (!direct && (!R->out.img || R->out_fmt != out_fmt))) {
         f3_res *n = res_make(rw, rh, uw, uh, out_fmt, !direct);
         if (!n) return 0;
-        if (R) vka_after(vka_fence_last(), res_free, R);
+        if (R) vka_after(vka_retire_fence(), res_free, R);
         F.res = R = n; F.first = 1; F.parity = 0;
     }
     if (!direct) vout = R->out.view;

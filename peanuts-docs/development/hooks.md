@@ -78,6 +78,8 @@ the files whose bytes a phone's caches are keyed on (the shader chain, the rewri
    - `app/src/ondevice/java/dev/peanuts/app/Ondevice.java`: (2026-11-18) the Prepare card's progress bar is `dev.peanuts.ui.Strip.card` (the app's one bar: 6 dp, rounded, as the building cover's strip), one line.
      (2026-11-22, the build queue, #348) `prepare()` first asks `dev.peanuts.ui.Library.queuePrepare`: while the library builds or its queue waits, the
      Prepare goes into the build queue as a build of that `.nup` or dump (the packer runs one job), one line.
+     (2026-12-23, #3791) `prepare()`, `autoUpdate()`, `autoCodeUpdate()` and the card's `picked()` take the card's title ID: a game of a collection's `.nup` is
+     checked and built as its own program (`Pack.memberProgram`, `DumpCheck.checkProgram`), not as the `.nup`'s title, its menu, which has no profile.
    - `app/src/ondevice/AndroidManifest.xml`: (2026-11-13, code mods) one new `<service>` line, `dev.peanuts.build.ModBuildService`
      (the modded-variant build, the Mods section's "Build with mods"), beside the existing `BuildService` line.
    - `scripts/pack_android.py`: (2026-11-13, code mods) `--modules`/`--mod-exefs`/`--mod-patches`, block-marked (too much logic for a one-line
@@ -89,7 +91,7 @@ the files whose bytes a phone's caches are keyed on (the shader chain, the rewri
      rail entry, a choice dialog's list and confirm button, the page's and a tab's entrance, Play. Additive only.
    - `app/src/main/java/dev/peanuts/app/Overlay.java`: (2026-11-17, SoC temperature) one `ITEMS` row (`soc`) and three lines in `tick()`: the flag, the `&& !soc` in the early return, and one call into `dev.peanuts.overlay.SocTemp.append(s)` (the line; `SocZones` reads `/sys/class/thermal`). Additive only. (2026-11-17, label / value table) two more `ITEMS` rows (`graph`, `driver`), `&& !dev.peanuts.overlay.Hud.extra(ctx)` in the early return, and `return dev.peanuts.overlay.Hud.table(...)` in place of `return s;` (Hud hands `s` back when the style is "classic"). (2026-12-03, the table's power row) one more `ITEMS` row (`power`).
    - `app/src/main/java/dev/peanuts/app/Overlay.java`: (2026-11-24, the pill) one block in `Block.draw`: for slot 1, `dev.peanuts.overlay.Hud.margins(...)` gives the margins as locals over the inset fields (the pill floats 6 dp off the edges with a round background, a centred block is centred, a left one has its side margin on the left).
-   - `app/src/main/java/dev/peanuts/app/MainActivity.java` (`overlayItems()`), `SidePanel.java` (the Overlay section): (2026-11-17) one line each right after `Overlay.rows(...)`: `dev.peanuts.overlay.HudSettings.rows(<ctx>, box);` (the Style and Preset choices).
+   - `app/src/main/java/dev/peanuts/app/MainActivity.java` (`overlayItems()`): one line right after `Overlay.rows(...)`: `dev.peanuts.overlay.HudSettings.rows(<ctx>, box);` (the Style and Preset choices, and a switch for every line under Custom). `SidePanel.java` has the same settings as rows of its own.
    - Share build log (2026-11-18, `dev.peanuts.ui.BuildLogUi`): `MainActivity.java` Settings › Share log's listener is
      `dev.peanuts.ui.BuildLogUi.shareLog(this, this::shareLog)` (the newest build instead, when a build log changed after the newest run), and one row after the
      game page's Share log; `ondevice/.../Ondevice.java` one line in the Panel's constructor after the Check for updates button (`BuildLogUi.card`: the

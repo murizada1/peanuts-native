@@ -58,7 +58,8 @@ the game first. **Keep playing** goes back to the game.
 
 The game menu opens with the phone's Back or a swipe in from the left edge, or on a controller with Home or by holding − and + for half a
 second. On the AYN Thor, Android has the controller's Home: its Back opens the game menu instead. Held, Home (on
-the Thor: Back) opens the quick menu with the settings that change while you play; a swipe in from the right edge opens it too. Every way to
+the Thor: Back) opens the quick menu with the settings that change while you play; a swipe in from the right edge opens it too. On a
+controller without a Select button, such as a Logitech F310, Back is the game's − and does not open a menu. Every way to
 open and close both menus, and what is in them, is on [The in-game menus](../Side-Panel-In-Game.md).
 
 Games take the device's own buttons and sticks, a connected controller, and the on-screen touch controls. The [Controls](#controls) questions
@@ -144,11 +145,12 @@ the game's next start. If the game's build does not have the 60 fps part yet, th
 
 Yes, both.
 
-**Frame generation** (Settings › Graphics) adds frames between the game's own. It needs your own `Lossless.dll` from Lossless Scaling, which is
-never part of the app. The app looks for it in `Documents/Emulation/bios`, `Switch2`, `Download` and its own files; **Pick Lossless.dll**
-chooses it by hand. In the same sheet: **Frame generation (LSFG)** turns it on, **Target frame rate** is **Fixed**, **60**, **90** or **120**,
-**Frames per game frame** (with **Fixed**) is **2x**, **3x** or **4x**, and **Motion estimation resolution (lower is faster)** goes from 25%
-to 100%. The quick menu's **Performance** tab has the same rows while you play.
+**Frame generation** (Settings › Graphics) adds frames between the game's own. Pick **Off**, **ZeroFG** or **LSFG**. **ZeroFG** is built in
+and needs nothing. **LSFG** needs your own `Lossless.dll` from Lossless Scaling, which is never part of the app. The app looks for it in
+`Documents/Emulation/bios`, `Switch2`, `Download` and its own files; if it finds none, choosing LSFG opens the file picker. In
+**Frame generation options**: **Target frame rate** is **Fixed**, **60**, **90** or **120**, **Frames per game frame** (with **Fixed**) is
+**2x**, **3x** or **4x**, **Motion estimation resolution (lower is faster)** (LSFG only) goes from 25% to 100%, and **Pick Lossless.dll**
+chooses the file by hand. The quick menu's **Performance** tab has the same rows while you play, and switches the generator at once.
 
 **Upscaler** (Settings › Graphics, and the game's **Graphics** area) is how the game's picture is scaled up to the screen: **Nearest neighbor**,
 **Bilinear**, **FSR 1**, **Native** or **SGSR 1** (the default). FSR and SGSR also sharpen it; with **FSR 1**, **FSR sharpness** sets how much.

@@ -28,7 +28,7 @@ public final class GameControls {
         String capNote();
         /** The thermal cap holds the game's rate at 30 now (a profile's thermal_cap): the cap pill says HOT */
         default boolean heldForHeat() { return false; }
-        /** Frame generation's pill ("FG 3x", "FG 60", "FG off"); null when it cannot run here (not in this build, no Lossless.dll) */
+        /** Frame generation's pill ("FG 3x", "FG 60", "FG off"); null when it cannot run here (not in this build; a build without ZeroFG and no Lossless.dll) */
         default String frameGen() { return null; }
         /** The images shown a second while frame generation makes them, else NaN */
         default float frameGenShown() { return Float.NaN; }

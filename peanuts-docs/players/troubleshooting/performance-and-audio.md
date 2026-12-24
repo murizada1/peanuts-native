@@ -9,7 +9,7 @@ The overlay shows the numbers over the game. It is on unless you turned it off: 
 - The frame rate and the frame time, with a frame time graph and the 1% low.
 - The GPU's time a frame, and the CPU clock: how much of its top clock the processor may use now. A lower figure means the phone holds its processor back, as a hot phone does.
 - The temperature of the hottest CPU or GPU zone: yellow from 70 °C, red from 80 °C.
-- The battery's level, and its temperature once it is warm: yellow above 42 °C, red above 45 °C.
+- The battery's level and temperature. **Pill** and **Table** show the temperature even with **Battery** off when it is above 42 °C. It turns yellow above 42 °C and red above 45 °C.
 - Power draw in watts (in the **Table** style), and memory: the game's and the phone's.
 
 In the **Pill** style a warm temperature shows in colour even when its item is off. In the **Classic** style a throttle dot sums it up: green, yellow, or red when Android reports the phone hot or the main CPU cores are held well below their top clock.
@@ -22,7 +22,7 @@ The game runs below the rate it should. The cheapest changes come first; each on
 2. **Frame rate cap**: a lower cap leaves the GPU and the CPU less to do, saves battery and keeps the phone cooler. When the game cannot hold its rate anyway, a lower cap it holds is more even. It is on the game's page, **Graphics** › **Speed**, and in the quick menu, where it changes at once.
 3. **Console mode** › **Handheld** draws as on the Switch's own screen, up to 720p, which is lighter than **Docked**.
 4. A lower **Resolution**, or a **Resolution scale** below 1x: the game draws smaller, which is lighter. Both apply from the next start.
-5. **Dynamic resolution** lets the game draw smaller while a scene is heavy, so its frame rate holds.
+5. **Dynamic resolution**, where a game has the row, lets it draw smaller while a scene is heavy, so its frame rate holds.
 6. **Use fast cores** keeps the game's busiest threads off the processor's small cores. Faster, and a little warmer. Settings › Graphics › **Use fast cores**, or the game page's **Advanced** area.
 7. Try the other GPU driver for the game: see [GPU drivers](../faq/gpu-drivers.md). A driver that draws wrong belongs on [The picture is wrong](graphics.md).
 8. Some games have their own switches for less work, on the game page's **Game options**: for example **Full vegetation** off, or **Hidden layers off** on.

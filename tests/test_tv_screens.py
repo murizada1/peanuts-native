@@ -180,7 +180,7 @@ class CompanionsWithoutASecondScreen(unittest.TestCase):
 
     def test_companion_loads_on_every_device_and_installs_by_default_with_a_second_display(self):
         self.assertIn('return v != null ? v : PHYSICAL;', read('dev/peanuts/settings/CompanionSection.java'))
-        self.assertIn('return of(c).contains(k) ? of(c).getBoolean(k, true) : Companion.hasSecondDisplay(c);', read('dev/peanuts/PeanutsPrefs.java'),
+        self.assertIn('return of(c).contains(k) ? of(c).getBoolean(k, true) : companionsAuto(c) || Companion.hasSecondDisplay(c);', read('dev/peanuts/PeanutsPrefs.java'),
                       'not chosen: a phone downloads no companion it did not ask for')
         self.assertNotIn('scrplay', read('dev/peanuts/settings/CompanionSection.java'))
 
@@ -188,7 +188,7 @@ class CompanionsWithoutASecondScreen(unittest.TestCase):
         # the runtime does not tick while the game is suspended (rt_thread): over a paused game the page would stand still
         dlg = read('dev/peanuts/companion/CompanionDialog.java')
         self.assertNotRegex(dlg, r'pause\(|lifecycle\(')
-        self.assertIn('clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)', dlg)
+        self.assertIn('clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)', dlg)
         self.assertIn('KeyEvent.KEYCODE_BUTTON_B', dlg)
         src = read('dev/peanuts/companion/Companion.java')
         for where in ('public static void away() {', 'public static void stop() {'):

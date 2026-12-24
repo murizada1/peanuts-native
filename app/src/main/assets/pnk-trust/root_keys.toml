@@ -1,0 +1,4 @@
+# Root public keys for .pnk trust (managed by pnk-keys). Bundle this file with the app.
+[root_keys]
+# peanuts-root, created 2026-12-17
+4a264e92aec74b19 = "m1SfvQaoOdRbCh+xG7WIG0TtqNrXZ9RhaQgYAOpOvlk="

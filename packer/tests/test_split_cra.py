@@ -61,6 +61,13 @@ class Table(unittest.TestCase):
         self.assertEqual([e[1] for e in fs], ['shader/font/font.narc', 'shader/grass/grass'])   # the empty record is left out; '$' is the folder holding it
         self.assertEqual((fs[0][2], fs[0][3], fs[1][2], fs[1][3]), (0x20, 0x100, 0x10, 0x200))
 
+    def test_prefix_steps_go_back(self):   # each record a path prefix is taken from lies strictly before the last one: a back distance of 0 never ended
+        cases = {'back 0': [(0, 0, '', -1, 0, 0), (0, 5, 'abc/$', -1, 0x10, 0x100)],
+                 'back 0 further on': [(0, 0, '', -1, 0, 0), (0, 0, 'shader/font/$', 0, 0x20, 0x100), (0, 9, 'x/$', -1, 0x10, 0x200), (1, 9, 'grass/$', -1, 0x10, 0x300)],
+                 'before the first record': [(0, 0, '', -1, 0, 0), (5, 3, 'abc/$', -1, 0x10, 0x100)]}
+        for name, rows in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(cra.Error, 'a path prefix with no record behind it'): cra.Index(Image(rows).bytes).name(len(rows) - 1)
+
     def test_no_table(self):
         d = bytearray(0x2000); d[0x10:0x14] = b'NRO0'; struct.pack_into('<I', d, 0x24, 0x1000)
         with self.assertRaises(cra.Error): cra.Index(bytes(d))
@@ -174,6 +181,13 @@ class Members(unittest.TestCase):
         self.assertEqual(cra.undo(head + bytes(-len(head) & 15) + body), text + text)
         self.assertEqual(cra.undo(b'FRES plain'), b'FRES plain')          # anything else is the member itself
         self.assertEqual(cra.undo(b'\x10not zlib, sixteen bytes or more'), b'\x10not zlib, sixteen bytes or more')
+
+    def test_zstd_member_size(self):   # a zstd member gives no more than its u32 size (inflated one byte past it at most); fewer bytes are taken as they are
+        z = cra.zstd_mod(); text = b'shader ' * 4000
+        frames = z.compress(text[:100]) + z.compress(text[100:])
+        self.assertEqual(cra.undo(b'Z\0\0\0' + struct.pack('<I', len(text)) + frames), text)   # two frames, as the module's decompress reads them
+        self.assertEqual(cra.undo(b'Z\0\0\0' + struct.pack('<I', len(text) + 50) + frames), text)
+        with self.assertRaisesRegex(cra.Error, 'more than its 1000 bytes'): cra.undo(b'Z\0\0\0' + struct.pack('<I', 1000) + frames)
 
     def test_lz(self):
         # A flag byte holds 8 items from its high bit after negation (1 a match); a distance 0 ends. 'abcd', then 3 more at distance 4 (length in the low nibble), then the end

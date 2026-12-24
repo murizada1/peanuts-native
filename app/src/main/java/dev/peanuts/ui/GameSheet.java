@@ -94,6 +94,7 @@ public final class GameSheet {
     private final CompanionPort.Item companion;
     private LibraryScanner.Source chosenUpdate;
     private File probing;   // an update file picked outside the scanned folders, read off the main thread (picked); Build waits for it
+    private int probingDlc;   // picked DLC files currently being read off the main thread; Build waits for them
     private final List<File> extraDlc = new ArrayList<>();
     private boolean installCompanion;
     private LinearLayout box;          // the area's body while it shows
@@ -142,7 +143,12 @@ public final class GameSheet {
     /** The Build tile's line: what happens now, else what was found or how it is built */
     CharSequence tileLine() {
         if (title == null) return "Rebuild, import again";
-        if (unknown()) return a.getString(R.string.not_supported_yet);
+        if (unknown()) {
+            dev.peanuts.build.PnkFeedClient.FeedEntry fe = KitsUi.cachedEntry(titleId);
+            if (KitsUi.pnkCanDownload(fe)) return "Kit available";
+            if (fe != null && !fe.compatible) return KitsUi.pnkImpactBadge(fe);
+            return a.getString(R.string.not_supported_yet);
+        }
         Library lib = Library.now();
         if (lib != null && lib.building(titleId)) {
             BuildSteps.Now n = BuildSteps.now(a);
@@ -154,7 +160,7 @@ public final class GameSheet {
         if (stop != null) return BuildSteps.shortCause(stop.code);
         if (title.status == LibraryScanner.Status.READY) {
             UpdateFound.Found f = found();
-            return f != null ? UpdateFound.what(f, updateName(f)) : "Built";
+            return f != null ? UpdateFound.what(f, updateName(f)) : dev.peanuts.build.PnkStore.changedSince(a, titleId, title.packDir) ? "Build needed" : "Built";
         }
         return foundLine();
     }
@@ -194,7 +200,24 @@ public final class GameSheet {
 
     /** The yellow button of a game without a build (null: the page has none, as for a built game, whose button is Play, or one that builds now) */
     Primary primary() {
-        if (title == null || unknown() || title.status == LibraryScanner.Status.READY) return null;
+        if (title == null) return null;
+        if (unknown()) {
+            dev.peanuts.build.PnkFeedClient.FeedEntry fe = KitsUi.cachedEntry(titleId);
+            Primary p = new Primary();
+            if (KitsUi.pnkCanDownload(fe)) {
+                p.label = "Get kit";
+                p.line = KitsUi.pnkImpactDetail(fe);
+                p.icon = R.drawable.ic_build;
+                p.run = () -> KitsUi.downloadPnkUpdate(a, fe, this::afterPnkImported);
+                return p;
+            }
+            p.label = "Import .pnk kit";
+            p.line = "Add support for this game from a .pnk kit file";
+            p.icon = R.drawable.ic_build;
+            p.run = () -> KitImportUi.pickPnk(a, titleId, this::afterPnkImported);
+            return p;
+        }
+        if (title.status == LibraryScanner.Status.READY) return null;
         Library lib = Library.now();
         if (lib == null || lib.building(titleId)) return null;
         Primary p = new Primary();
@@ -222,6 +245,7 @@ public final class GameSheet {
     private String blocked() {
         if (title.base == null) return "No base game found";
         if (probing != null) return "Reading the update you picked";
+        if (probingDlc > 0) return "Reading the DLC you picked";
         if (!directMissing().isEmpty()) return "Put the missing NSP/XCI file back first";
         if (fileGone()) return "Pick the file again first";
         if (title.home == null) return "Add a game folder first in Settings › Library";
@@ -422,6 +446,24 @@ public final class GameSheet {
         }
         if (unknown()) {
             PUi.add(box, info(Upstream.profileMissing(title.titleId, title.name)), 4);
+            LinearLayout c = card();
+            c.addView(PUi.heading(a, "Import a .pnk kit"));
+            PUi.add(c, PUi.body(a, "Add support for this game from a .pnk kit file without updating or restarting the app."), 6);
+            Button importBtn = PUi.button(a, "Import .pnk kit", PUi.Kind.TONAL,
+                    Haptics.on(Haptics.Word.TICK, v -> KitImportUi.pickPnk(a, titleId, this::afterPnkImported)));
+            PUi.add(c, importBtn, 12, PUi.wrap());
+            PUi.add(box, c, 12);
+            explain(c, () -> show(start("pnk", "build", "Import a .pnk kit",
+                    "Add support for this game from a .pnk kit file without updating or restarting the app.", null),
+                    keys(new String[] {"A", "Import .pnk kit"}, new String[] {"B", "Back"})));
+            dev.peanuts.build.PnkFeedClient.FeedEntry before = KitsUi.cachedEntry(titleId);
+            KitsUi.refreshFeedEntryAsync(a, titleId, entry -> {
+                if (box != null && box.isAttachedToWindow() && current == this && feedEntryChanged(before, entry)) {
+                    box.post(() -> {
+                        if (box != null && box.isAttachedToWindow() && current == this) afterPnkImported();
+                    });
+                }
+            });
             return;
         }
         Library lib = Library.now();
@@ -446,6 +488,8 @@ public final class GameSheet {
         // the game files
         long[] without = nupBase ? PackNote.without(title.packDir) : null;
         files(without, building);
+        // what builds the game and what shows beside it
+        kitAndCompanion(building);
         // where and how
         whereAndHow(building);
         // the quiet ways
@@ -672,9 +716,11 @@ public final class GameSheet {
         String id = titleId;
         new Thread(() -> {
             BuiltWith.Result r = BuiltWith.of(pack, id, dev.peanuts.app.BuildConfig.NX_DMSH_VK_CHAIN, dev.peanuts.app.BuildConfig.NX_DMSH_CHAIN);
+            boolean kitChanged = dev.peanuts.build.PnkStore.changedSince(a, id, pack);   // a .pnk kit installed, updated or removed since this build
             a.runOnUiThread(() -> {
                 if (!built.isAttachedToWindow()) return;
                 String label = BuiltWith.label(r), warning = BuiltWith.warning(r), note = BuiltWith.note(r);
+                if (kitChanged) warning = dev.peanuts.build.PnkStore.KIT_CHANGED;   // the build is of another .pnk kit: it needs a build, whatever made its shaders
                 if (warning != null) { built.setText(warning); built.setTextColor(PUi.col(a, R.color.pn_danger)); }
                 else if (label != null) built.setText(note != null ? label + ". " + note : label + ".");
                 built.setVisibility(built.getText().length() == 0 ? View.GONE : View.VISIBLE);
@@ -1020,6 +1066,31 @@ public final class GameSheet {
         return c;
     }
 
+    // ---- Kit and companion ----
+
+    /** The game's build kit and companion, each in a row of the same parts (KitRows): which version, whether a newer one is there, and what to do now */
+    private void kitAndCompanion(boolean building) {
+        section("Kit and companion");
+        LinearLayout list = PUi.add(box, PUi.listCard(a), 6);
+        View old = KitsUi.sheetRow(a, titleId, title.name, title.packDir);   // an APK that downloads its own kits: the one it builds with and its What's new
+        if (old != null) list.addView(old);
+        KitRows rows = new KitRows(a, list, titleId, title.name, true, building ? null : this::afterPnkImported);
+        explain(((ViewGroup) rows.kit()).getChildAt(0), () -> show(start("kit", "kit", "Build kit", "What the app needs to know of this game to build it: its settings, its shader list and its fixes. Kits get better "
+                + "without an app update.", null), keys(new String[] {"A", "Versions"}, yKey(), new String[] {"B", "Back"})));
+        explain(((ViewGroup) rows.companion()).getChildAt(0), () -> show(start("companion", "companion", "Companion", "A page made for this game on the second screen while it plays: a map, stats, items.", null),
+                keys(new String[] {"A", "Versions"}, yKey(), new String[] {"B", "Back"})));
+        if (companion == null || title.status == LibraryScanner.Status.READY) return;
+        PUi.Setting with = new PUi.Setting(a, "", "Install the companion too", null).value(companionLine());   // not built yet: it goes beside the build
+        with.toggle(a, installCompanion, (v, on) -> {
+            Haptics.toggle(v, on);
+            installCompanion = on;
+            PeanutsPrefs.installCompanion(a, titleId, on);
+            with.value(companionLine());
+        });
+        tile(with, "companion");
+        list.addView(with.view);
+    }
+
     // ---- Where and how ----
 
     private void whereAndHow(boolean building) {
@@ -1036,29 +1107,11 @@ public final class GameSheet {
         list.addView(destination.view);
         explain(destination.view, () -> show(start("destination", "folder", "Destination", "Where the build goes: its .nup and its pack. The default is Settings › Library's first build "
                 + "folder; Add folder there adds another.", dest), keys(building ? null : new String[] {"A", "Change"}, yKey(), new String[] {"B", "Back"})));
-        View kitRow = KitsUi.sheetRow(a, titleId, title.name, title.packDir);   // the game's build kit and What's new (dev.peanuts.build.Kits)
-        if (kitRow != null) list.addView(kitRow);
         // Space
         PUi.Setting space = new PUi.Setting(a, "💾", "Space", null);
         tile(space, "storage");
         list.addView(space.view);
         space(space);
-        // Companion
-        File root = title.companionRoot();
-        String installed = companion == null ? null : CompanionPort.installedVersion(root, companion.packageName);
-        boolean canInstall = companion != null && !companion.version.equals(installed);
-        PUi.Setting comp = new PUi.Setting(a, "🖥️", companion == null ? "Companion" : "Install the companion", null).value(companionLine());
-        if (canInstall) comp.toggle(a, installCompanion, (v, on) -> {
-            Haptics.toggle(v, on);
-            installCompanion = on;
-            PeanutsPrefs.installCompanion(a, titleId, on);
-            comp.value(companionLine());
-        });
-        tile(comp, "companion");
-        list.addView(comp.view);
-        explain(comp.view, () -> show(start("companion", "companion", "Dual-screen companion", companion == null ? "No dual-screen companion is available for this game yet."
-                : "A page made for this game on the second screen while it plays (a map, stats, items). " + (canInstall ? "It installs after the build when this is on." : "It is installed."),
-                companionLine()), keys(canInstall ? new String[] {"A", installCompanion ? "Turn off" : "Turn on"} : null, yKey(), new String[] {"B", "Back"})));
         // Time
         BuildTime.Estimate e = estimate();
         PUi.Setting time = new PUi.Setting(a, "⏱️", "Time", null).value(e.sentence());
@@ -1066,7 +1119,6 @@ public final class GameSheet {
         list.addView(time.view);
         explain(time.view, () -> show(start("time", "clock", "Time", "How long builds of this size took on this device, step by step. The shader step takes the most: a game's "
                 + "shaders are made for this phone. It goes on with the screens off.", e.sentence()), keys(yKey(), new String[] {"B", "Back"})));
-        if (companion != null) PUi.add(box, PUi.button(a, "Versions…", PUi.Kind.QUIET, Haptics.on(Haptics.Word.TICK, v -> dev.peanuts.ui.CompanionVersions.open(a, titleId, this::refresh))), 4, PUi.wrap());
     }
 
     private static void tile(PUi.Setting s, String icon) {
@@ -1158,22 +1210,22 @@ public final class GameSheet {
 
     private void quiet(boolean building, boolean nupBase) {
         boolean unsupported = chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED && !fileGone();
-        boolean any = unsupported && !building && probing == null || nupBase || PackImportUi.offered(title);
+        boolean any = unsupported && !building && probing == null && probingDlc == 0 || nupBase || PackImportUi.offered(title);
         if (!any) return;
         section("More ways");
-        if (unsupported && !building && probing == null && title.status != LibraryScanner.Status.READY) quietWay("Build anyway", "The game may not start, may crash or may draw parts wrongly. Asks "
+        if (unsupported && !building && probing == null && probingDlc == 0 && title.status != LibraryScanner.Status.READY) quietWay("Build anyway", "The game may not start, may crash or may draw parts wrongly. Asks "
                 + "first. Your game files and saves stay as they are.", v -> startBuild(), "build");
         if (nupBase) {
             View again = quietWay("Import again…", "Makes the .nup again from your game files, with the update and DLC chosen above. Asks first, and says what it deletes and keeps.",
                     v -> importAgain(a, Library.now(), title, companion, this::refresh), "pack-in");
-            again.setEnabled(!building);
+            again.setEnabled(!building && probingDlc == 0);
         }
         // Import pack… before the first build (GitHub issue #44): a pack made on a PC or exported from another phone goes where this Build would put its own
         // (PackImportUi). A built game has it on its page's Files area (upstream's PackUi)
         if (PackImportUi.offered(title)) {
             View imp = quietWay("Import pack…", "A pack made on a computer or exported from another phone, instead of building here.",
                     v -> PackImportUi.offer(a, Library.now(), title, chosenUpdate), "pack-in");
-            imp.setEnabled(!building && probing == null);
+            imp.setEnabled(!building && probing == null && probingDlc == 0);
         }
     }
 
@@ -1231,8 +1283,26 @@ public final class GameSheet {
         int dlcs = dlcIn();
         if (dlcs > 0) e.rows.add(new CharSequence[] {"DLC", dlcs == 1 ? "1" : String.valueOf(dlcs)});
         if (companion != null) e.rows.add(new CharSequence[] {"Companion", installCompanion ? "Installs after the build" : "Not installed"});
-        if (p.enabled) e.rows.add(new CharSequence[] {"Time", estimate().words()});
+        if (!unknown() && p.enabled) e.rows.add(new CharSequence[] {"Time", estimate().words()});
         show(e, keys(p.enabled ? new String[] {"A", p.label} : null, new String[] {"B", "Back"}, new String[] {"L", ""}, new String[] {"R", "Areas"}));
+    }
+
+    private void afterPnkImported() {
+        Runnable pageAgain = again != null ? again : GamePage.again();
+        if (pageAgain != null && !a.isFinishing() && !a.isDestroyed()) {
+            pageAgain.run();
+        } else {
+            refresh();
+        }
+    }
+
+    private static boolean feedEntryChanged(dev.peanuts.build.PnkFeedClient.FeedEntry oldEntry,
+            dev.peanuts.build.PnkFeedClient.FeedEntry newEntry) {
+        if (oldEntry == null && newEntry == null) return false;
+        if (oldEntry == null || newEntry == null) return true;
+        return !java.util.Objects.equals(oldEntry.version, newEntry.version)
+                || oldEntry.impact != newEntry.impact
+                || oldEntry.compatible != newEntry.compatible;
     }
 
     private void explainLive() {
@@ -1455,7 +1525,7 @@ public final class GameSheet {
      * question the build would just stop and ask again from its stopped card)
      */
     private void startBuild() {
-        if (title == null || probing != null) return;   // probing: the picked update is still being read, and its version decides the request
+        if (title == null || probing != null || probingDlc > 0) return;   // probing: the picked update or DLC is still being read
         if (chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED) {
             PUi.confirmDanger(a, "Build anyway?", "Version " + versionText(chosenUpdate != null ? chosenUpdate.version : LibraryScanner.baseVersion(title))
                             + " is untested. This app version supports " + supportedShortText() + ". The build goes on without that check, so the game may not start, "
@@ -1485,8 +1555,6 @@ public final class GameSheet {
     void picked(int request, File f) {
         if (title == null || title.base != null && title.base.plainNsp) return;
         if (request == REQ_UPDATE) {
-            PeanutsPrefs.chosenUpdate(a, titleId, f.getPath());
-            PeanutsPrefs.takeUpdate(a, titleId, FileChoice.ANY);   // its version, once it is read
             LibraryScanner.Source hit = null;
             for (LibraryScanner.Source u : title.updates) if (u.file.equals(f)) hit = u;
             if (hit == null) {
@@ -1494,23 +1562,34 @@ public final class GameSheet {
                 probing = f;
                 new Thread(() -> {
                     LibraryScanner.Source h = null;
-                    for (LibraryScanner.Source s : new LibraryScanner(a).probe(f)) if (s.kind == LibraryScanner.UPDATE) h = s;
+                    List<String> updatesOf = new ArrayList<>();
+                    for (LibraryScanner.Source s : new LibraryScanner(a).probe(f)) if (s.kind == LibraryScanner.UPDATE) { updatesOf.add(s.appId); if (s.appId.equalsIgnoreCase(titleId)) h = s; }
+                    String wrong = FileChoice.otherGames(f.getName(), name, titleId, updatesOf);   // another title's update (#2816): not taken, and the choice before it stays
                     LibraryScanner.Source found = h != null ? h : new LibraryScanner.Source(f, LibraryScanner.UPDATE, titleId, titleId, 0, "", "");
                     a.runOnUiThread(() -> {
+                        if (wrong != null) {
+                            if (!f.equals(probing)) return;   // another file was picked meanwhile
+                            probing = null;
+                            choiceChanged();
+                            if (a.isFinishing() || a.isDestroyed()) return;
+                            Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT);
+                            new Sheet(a).setTitle("Update").setMessage(wrong).setPositiveButton("OK", null).show();
+                            return;
+                        }
                         LibraryScanner.Source known = null;   // the same file picked twice while it was read: one entry
                         for (LibraryScanner.Source u : title.updates) if (u.file.equals(f)) known = u;
                         if (known == null) { title.updates.add(found); title.updates.sort((x, y) -> Long.compare(y.version, x.version)); }
                         if (!f.equals(probing)) return;   // another file was picked meanwhile
                         probing = null;
                         chosenUpdate = known != null ? known : found;
-                        if (chosenUpdate.version > 0) PeanutsPrefs.takeUpdate(a, titleId, chosenUpdate.version);
+                        takePicked(f, chosenUpdate.version);
                         choiceChanged();   // the area again, when it still shows
                     });
                 }, "peanuts-probe").start();
             } else {
                 probing = null;
                 chosenUpdate = hit;
-                if (hit.version > 0) PeanutsPrefs.takeUpdate(a, titleId, hit.version);
+                takePicked(f, hit.version);
                 choiceChanged();
                 return;
             }
@@ -1519,10 +1598,60 @@ public final class GameSheet {
                 Toasts.makeText(a, "Choose a DLC file (.nsp, .nsz, .xci or .xcz). Unsupported file: " + f.getName(), Toast.LENGTH_LONG).show();
                 return;
             }
-            if (!extraDlc.contains(f)) extraDlc.add(f);
-            saveDlc();
+            if (extraDlc.contains(f)) { refresh(); return; }
+            boolean knownDlc = false;
+            for (LibraryScanner.Source d : title.dlcs) if (d.file.equals(f)) { knownDlc = true; break; }
+            if (knownDlc) {
+                extraDlc.add(f);
+                saveDlc();
+                choiceChanged();
+                return;
+            }
+            // a DLC file outside the scanned folders: read its headers off the main thread so wrong-title or non-DLC files are refused immediately
+            probingDlc++;
+            new Thread(() -> {
+                List<LibraryScanner.Source> probed;
+                try {
+                    probed = new LibraryScanner(a).probe(f);
+                } catch (RuntimeException e) {
+                    probed = java.util.Collections.emptyList();
+                }
+                List<String> dlcsOf = new ArrayList<>();
+                boolean hasBase = false, hasUpdate = false;
+                for (LibraryScanner.Source s : probed) {
+                    if (s.size < 0) continue;   // not read (no keys, a damaged file): only guessed from the title ID in its name, often the game's own. The build says what is wrong
+                    if (s.kind == LibraryScanner.DLC) dlcsOf.add(s.appId);
+                    else if (s.kind == LibraryScanner.BASE) hasBase = true;
+                    else if (s.kind == LibraryScanner.UPDATE) hasUpdate = true;
+                }
+                String wrong = FileChoice.otherGamesDlc(f.getName(), name, titleId, dlcsOf);
+                if (wrong == null && dlcsOf.isEmpty()) {
+                    String actual = hasBase && hasUpdate ? "a base game and update" : hasBase ? "a base game" : hasUpdate ? "an update" : null;
+                    wrong = FileChoice.notDlcFile(f.getName(), actual, name + " (" + titleId + ")");
+                }
+                String refuse = wrong;
+                a.runOnUiThread(() -> {
+                    probingDlc = Math.max(0, probingDlc - 1);
+                    if (refuse != null) {
+                        choiceChanged();
+                        if (a.isFinishing() || a.isDestroyed()) return;
+                        Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT);
+                        new Sheet(a).setTitle("DLC").setMessage(refuse).setPositiveButton("OK", null).show();
+                        return;
+                    }
+                    if (!extraDlc.contains(f)) extraDlc.add(f);
+                    saveDlc();
+                    choiceChanged();
+                });
+            }, "peanuts-probe-dlc").start();
         }
         refresh();
+    }
+
+    /** The update file the player picked, kept as this game's choice: the file and the version read from it (0, not read: whichever update it holds) */
+    private void takePicked(File f, long version) {
+        PeanutsPrefs.chosenUpdate(a, titleId, f.getPath());
+        PeanutsPrefs.takeUpdate(a, titleId, version > 0 ? version : FileChoice.ANY);
     }
 
     /** The game's files on a page of a game without a build (Files): Import pack and the home screen shortcut */

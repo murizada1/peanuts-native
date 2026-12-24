@@ -86,8 +86,9 @@ class Module:
     def model(self): return EXEC_MODELS.get(self.entry[1]) if self.entry else None
 
     def interface(self):
+        if self.entry is None: raise ValueError('no OpEntryPoint')   # a module without one is not a shader the library can hold
         _, k = string_at(self.entry, 3)
-        return self.entry[k:]   # pyright: ignore[reportOptionalSubscript]  # PEANUTS(upstream-candidate): library shaders have the entry point used by interface.
+        return self.entry[k:]
 
     def op(self, ident): return self.types[ident][0] & 0xffff if ident in self.types else None
 

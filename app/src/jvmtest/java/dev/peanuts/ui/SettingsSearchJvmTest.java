@@ -45,7 +45,7 @@ public final class SettingsSearchJvmTest {
         eq("[]", find("  "));
         // the title first: a title that starts with the words, then one that has them, then a row whose text has them
         eq("[Upscaler, Tester settings]", find("upscaler"));
-        eq("[Frame rate cap, Dynamic resolution, Overlay]", find("frame rate"));
+        eq("[Frame rate cap, Dynamic resolution, Frame generation options, Overlay]", find("frame rate"));   // the options' target frame rate
         eq("[Keys]", find("prod.keys"));   // what it does
         eq("[Console language, Console mode, Keys, Firmware, Time of day, Users, Miis]", find("console"));   // a title first, then the section Console, then what the rows do
         eq("[Console language]", find("language"));

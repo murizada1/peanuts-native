@@ -11,6 +11,29 @@ static vkps_draw draw(uint32_t w, uint32_t h, int writes) { vkps_draw d = {0}; d
 static vkps_draw layered(uint32_t w, uint32_t h, uint32_t layers) { vkps_draw d = draw(w, h, 0); d.layers = layers; return d; }   // a cube map or array
 
 int main(void) {
+    // One thread initialising storage buffers can publish counters to the CPU before the next dispatch.
+    dmsh_vk_entry e = {.local = {1, 1, 1}, .bind_count = 2};
+    dmsh_vk_bind b[] = {{.kind = DMSH_VK_KIND_CBUF}, {.kind = DMSH_VK_KIND_SBUF, .flags = DMSH_VK_BF_RW}};
+    CHECK(vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "counter initialisation");
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 1), "indirect group count");
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 2, 1, 0), "two groups");
+    e.local[2] = 2;
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "two threads per group");
+    e.local[2] = 1;
+    b[1].kind = DMSH_VK_KIND_IMG;
+    b[1].desc = 3;   // VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "image write");
+    b[1].desc = 5;   // VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER
+    CHECK(vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "indirect arguments in a texel buffer");
+    b[1].flags = 0;
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "read-only texel buffer");
+    b[1].flags = DMSH_VK_BF_RW;
+    b[1].desc = 0;
+    b[1].kind = DMSH_VK_KIND_SBUF_UBO;
+    CHECK(vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "buffer address from a uniform");
+    b[1].flags = 0;
+    CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "read-only buffer");
+
     vkps_draw d;
     // Draws into larger targets that write no memory stay skipped: the scene, a full-screen pass, a shadow map, a cube face
     d = draw(1280, 720, 0); CHECK(vkps_why(&d) == 0, "the scene's target");

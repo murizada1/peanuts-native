@@ -10,6 +10,8 @@ public final class NxApp extends Application {
         PickedNup.install(this);
         dev.peanuts.ui.AppScreens.install(this);   // the app's pages in other processes keep the second display's page (dev.peanuts.ui.AppScreens)
         dev.peanuts.build.Kits.attach(this);   // build kits: every process reads a fix release's game index (Kits.index), the packer's version check too
+        dev.peanuts.build.PnkTrust.ensure(this);   // load bundled root_keys.toml and cached trust lists in every process (:pack included)
+        dev.peanuts.build.PnkStore.setRemoveListener(dev.peanuts.app.TouchPage::dropKitControls);   // drop kit controller layouts when a kit is removed
         dev.peanuts.ui.SystemBars.install(this);   // landscape: the launcher's pages without Android's status and navigation bars, as a game
     }
 }
