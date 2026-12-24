@@ -393,6 +393,18 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
 /* ---- the game's other threads (svc CreateThread / StartThread): their entries run through the a32 runtime ---- */
 static void *low_stack(size_t size);
 static pthread_mutex_t g_tlr_mu = PTHREAD_MUTEX_INITIALIZER;
+/* ExitThread ends in pthread_exit, which runs this: the thread's region, context and stack are free for the next thread */
+static pthread_key_t g_end_key;
+static void thread_end(void *p) {
+    a32_ctx *c = p;
+    pthread_mutex_lock(&g_tlr_mu); a32_os_tlr_free(&g_os, c->tpidruro); pthread_mutex_unlock(&g_tlr_mu);
+    free(c); a32_stack_leave();
+}
+static void *thread_stack(size_t size) {
+    void *p = a32_stack_new((uint32_t)size);
+    if (!p) die("a32: no room below 4 GB for a thread's stack");
+    return p;
+}
 static void thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
     a32_ctx *c = calloc(1, sizeof *c);
     if (!c) die("a32: out of memory");
@@ -400,6 +412,7 @@ static void thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
     if (!c->tpidruro) die("a32: no thread local region left for a new thread");
     c->r[0] = (uint32_t)arg; c->r[13] = (uint32_t)sp & ~7u;
     c->fpscr = g_main.fpscr;
+    pthread_setspecific(g_end_key, c);
     int stop = a32_run(&g_rt, c, (uint32_t)entry);   /* ExitThread ends the thread inside its svc: a return is a stop */
     a32_module *m = a32_module_of(&g_rt, c->next_pc);
     a32_module *lm = a32_module_of(&g_rt, c->r[14]);
@@ -463,7 +476,8 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     a32_bridge_set_fn_hook(callback_thunk);
     a32_bridge_set_thunk_guest(thunk_guest);
     guest_thread_enter_hook = thread_enter;
-    guest_thread_stack_hook = low_stack;
+    if (pthread_key_create(&g_end_key, thread_end)) die("a32: no thread key left");
+    guest_thread_stack_hook = thread_stack;
     dm_guest_ptr4 = 1; dm_guest_code = guest_code;
     extern void *(*dm_guest_low_alloc)(size_t), *(*dm_guest_low_map)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
     dm_guest_low_alloc = guest_malloc; dm_guest_low_map = low_stack; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
@@ -474,8 +488,8 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     die("a32: no room below 4 GB for the heap");
 }
 
-/* A host stack below 4 GB for each thread that runs the game's code: host functions hand pointers to their locals to the game's functions (the audio renderer's
-   parameter copy, hle_audren.c), which a 32-bit address reaches only there. A guard page below it; never given back (1 MB for each thread the game makes) */
+/* Memory below 4 GB for good, a guard below it: the main thread's stack and the movie decoders' input (the other threads' stacks: a32_stack_new). A stack lies there because
+   host functions hand pointers to their locals to the game's functions (the audio renderer's parameter copy, hle_audren.c), which a 32-bit address reaches only there */
 static void *low_stack(size_t size) {
     uint32_t lo = a32_mem_reserve((uint32_t)size + 0x10000u, 0x10000u);
     if (!lo || a32_mem_commit(lo + 0x10000u, (uint32_t)size, PROT_READ | PROT_WRITE)) die("a32: no room below 4 GB for a thread's stack");

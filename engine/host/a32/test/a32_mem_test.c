@@ -1,9 +1,11 @@
 // Device test of the a32 guest regions below 4 GB (engine/host/a32/test/build.sh).
 #define _GNU_SOURCE
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <unistd.h>
 #include "../a32_mem.h"
 
 #ifndef PR_SET_VMA
@@ -64,9 +66,40 @@ static void test_los(void) {
     munmap(p, 256 * MB);
 }
 
+// A thread that has ended leaves its stack to a later one; two threads alive never share one
+static pthread_barrier_t g_all_in;
+static void *on_stack(void *p) {
+    volatile char *mine = __builtin_alloca(4096); char v = (char)(uintptr_t)p;
+    memset((void *)mine, v, 4096);
+    if (p) pthread_barrier_wait(&g_all_in);
+    for (int i = 0; i < 4096; i++) if (mine[i] != v) { __atomic_fetch_add(&fails, 1, __ATOMIC_RELAXED); break; }
+    a32_stack_leave(); return NULL;
+}
+static void *spawn(pthread_t *t, void *arg) {   // detached with arg NULL, as the game's threads are
+    void *st = a32_stack_new(1 << 20); pthread_attr_t a; pthread_attr_init(&a);
+    CHECK(st && (uintptr_t)st + (1 << 20) <= 0x100000000ull, "a stack below 4 GB: %p", st);
+    CHECK(!((char *)st)[(1 << 20) - 64], "a stack given out again is clean");
+    pthread_attr_setstack(&a, st, 1 << 20); if (!arg) pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    CHECK(!pthread_create(t, &a, on_stack, arg), "make a thread"); pthread_attr_destroy(&a); return st;
+}
+static void test_stacks(void) {
+    enum { N = 8 }; pthread_t t[N]; void *st[N], *seen[600]; int n = 0;
+    for (int i = 0; i < 600; i++) {
+        void *s = spawn(t, NULL); int k = 0; while (k < n && seen[k] != s) k++;
+        if (k == n) seen[n++] = s;
+        usleep(200);
+    }
+    CHECK(n < 60, "600 threads one after another took %d stacks", n);
+    pthread_barrier_init(&g_all_in, NULL, N);
+    for (int i = 0; i < N; i++) { st[i] = spawn(&t[i], (void *)(uintptr_t)(i + 1)); for (int k = 0; k < i; k++) CHECK(st[k] != st[i], "two threads alive on one stack"); }
+    for (int i = 0; i < N; i++) pthread_join(t[i], NULL);
+    printf("600 threads one after another used %d stacks\n", n);
+}
+
 int main(void) {
     test_sentinel();
     test_los();
+    test_stacks();
     a32_gap g[64];
     int n = a32_mem_gaps(g, 64);
     CHECK(n > 0, "no free range below 4 GB");

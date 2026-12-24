@@ -17,5 +17,9 @@ int a32_mem_drop_sentinel(void);
 /* Android's runtime reserves its "free list large object space" (512 MB on phones whose dalvik.vm.heapsize is 512m) and fills it from the bottom. Takes its upper size bytes when
    the largest free range below 4 GB starts where it ends, nothing in that part was ever touched and at least as much stays for the runtime: 1, else 0 */
 int a32_mem_take_los(uint32_t size);
+/* A stack of size bytes for a thread that runs the game's code, a guard below it: one whose thread has ended, else new memory; NULL if there is no room */
+void *a32_stack_new(uint32_t size);
+/* The calling thread runs on such a stack and is about to end (its last use of these functions): the stack is given out again once the kernel no longer knows the thread */
+void a32_stack_leave(void);
 /* gives a reserved range the access prot (PROT_*); 0 on success */
 int a32_mem_commit(uint32_t addr, uint32_t size, int prot);

@@ -30,11 +30,15 @@ int a32_os_init(a32_os *os, a32_rt *rt, uint32_t heap_max, uint32_t stack_size, 
 }
 
 uint32_t a32_os_tlr_new(a32_os *os) {
-    if (os->tlr_next + TLR_SIZE > os->tlr_end) return 0;
-    uint32_t t = os->tlr_next; os->tlr_next += TLR_SIZE;
+    uint32_t t = os->tlr_free;
+    if (t) os->tlr_free = *(uint32_t *)(uintptr_t)t;
+    else if (os->tlr_next + TLR_SIZE > os->tlr_end) return 0;
+    else { t = os->tlr_next; os->tlr_next += TLR_SIZE; }
     memset((void *)(uintptr_t)t, 0, TLR_SIZE);
     return t;
 }
+
+void a32_os_tlr_free(a32_os *os, uint32_t tlr) { *(uint32_t *)(uintptr_t)tlr = os->tlr_free; os->tlr_free = tlr; }
 
 typedef struct { uint64_t addr, size; uint32_t state, attr, perm, ipc, dev, pad; } memory_info;
 
