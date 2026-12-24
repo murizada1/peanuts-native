@@ -264,6 +264,7 @@ def cvtf(signed, ft, d, n): return 0x1E220000 | ft << 22 | (0 if signed else 1) 
 def fcvtz(signed, ft, d, n): return 0x1E380000 | ft << 22 | (0 if signed else 1) << 16 | reg(n) << 5 | reg(d)  # fcvtz[su] to w<d>
 def mrs_fpcr(t): return 0xD53B4400 | reg(t)
 def msr_fpcr(t): return 0xD51B4400 | reg(t)
+def and_fp_mode(d, n): return 0x120A1000 | reg(n) << 5 | reg(d)   # and wd, wn, #0x07C00000: FPSCR's mode bits (AHP, DN, FZ, RMode)
 
 
 # --- SIMD vector (Q: 0 = 64-bit, 1 = 128-bit; size: element size 0 b, 1 h, 2 s, 3 d)

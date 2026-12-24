@@ -7,6 +7,7 @@ import unittest
 import a32_diff as D
 from a32_diff import asm
 from test_a32_translate_vfp import vfp_state, v3, reg
+from a32.translate import EMITTERS, LATER, MODE_FREE_VFP, translate_block
 
 RUNS = 20
 
@@ -26,6 +27,52 @@ def v3_rm(name, z, d, m, rm, dz=None, **kw):
 def r(rng, Q, room=1):
     """a D register number: even for Q, leaving room registers from it"""
     return rng.randrange(0, 33 - 2 * room, 2) if Q else rng.randrange(33 - room)
+
+
+class FpMode(unittest.TestCase):
+    """Where FPCR is written: once for a run of NEON float operations, and FPSCR's own mode is back wherever something else needs it. Standard library only"""
+    ON, OFF = (0x52A06010, 0xD51B4410), (0xB9404F90, 0x120A1210, 0xD51B4410)   # movz w16, #0x300, lsl #16; msr / ldr w16, [x28, #FPSCR]; and; msr
+    ADD, AND = q3('asimd_VADD_float', 1, 0, 2, 4), q3('asimd_VAND_reg', 1, 0, 2, 4)
+    VMUL = asm('vfp_VMUL', z=0, d=1, n=2, m=3)
+
+    def block(self, words, lookup=lambda g: LATER):
+        blk = translate_block(words, 0x2000, 0x10000, 0, lookup, 16)
+        return blk, struct.unpack(f'<{len(blk.code) // 4}I', blk.code)
+
+    def writes(self, code):
+        """'+' for each switch to the NEON mode and '-' for each one back, in the order of the code"""
+        out = ''
+        for i, w in enumerate(code):
+            if w == 0xD51B4410: out += '+' if code[i - 1:i + 1] == self.ON else '-' if code[i - 2:i + 1] == self.OFF else '?'
+        return out
+
+    def test_one_switch_for_a_run(self):
+        blk, code = self.block([self.ADD, self.AND, asm('arm_ADD_reg', d=1, n=2, m=3), self.ADD])
+        self.assertEqual(self.writes(code), '+-' + '+++')   # in line, then the way in to each of the three later ones
+
+    def test_a_branch_into_the_run_switches_first(self):
+        blk, code = self.block([self.ADD, self.ADD])
+        at = blk.entries[0x2004] // 4
+        self.assertEqual(code[at:at + 2], self.ON)
+        self.assertEqual(code[at + 2] >> 26, 5)
+        self.assertEqual(self.writes(code), '+-+')
+
+    def test_scalar_operations_run_in_the_guest_mode(self):
+        blk, code = self.block([self.ADD, self.VMUL, self.ADD])
+        self.assertEqual(self.writes(code), '+-+-')
+        at = blk.entries[0x2004] // 4
+        self.assertEqual(code[at - 3:at], self.OFF)   # a branch to it skips the switch: it is in that mode already
+        for name in EMITTERS:   # a new scalar emitter has to be put in the list to stay in the NEON mode
+            if name.startswith('vfp_') and name[4:7] in ('VAD', 'VSU', 'VMU', 'VDI', 'VCM', 'VCV', 'VSQ', 'VRI', 'VFM', 'VFN', 'VML', 'VNM', 'VMA', 'VMI', 'VMS', 'VSE'):
+                self.assertNotIn(name, MODE_FREE_VFP)
+
+    def test_branches_leave_in_the_guest_mode(self):
+        for last in (asm('arm_B', v=0x100), asm('arm_BL', v=0x100), asm('arm_BX', m=14), asm('arm_SVC', v=1), asm('arm_LDM', n=13, w=1, x=1 << 15)):
+            with self.subTest(hex(last)):
+                blk, code = self.block([self.ADD, last])
+                self.assertEqual(self.writes(code)[:2], '+-')
+        blk, code = self.block([self.ADD, asm('arm_B', c='eq', v=0x100), self.ADD])   # not taken: the run goes on
+        self.assertEqual(self.writes(code), '+--' + '++')
 
 
 @unittest.skipIf(D.U is None, 'Unicorn is not installed (PC test bench only)')

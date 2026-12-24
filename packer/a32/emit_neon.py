@@ -1,7 +1,7 @@
 """NEON (Advanced SIMD). Operands come from Ctx.vfp (D register n at VFP + 8n; Q register n = D 2n:2n+1) into v16-v23,
 the A64 vector instruction runs, the result goes back. Structure loads and stores are element loops in integer
-registers, as A32 defines them (no alignment checks). Float vector ops run under the A32 "standard FPSCR value" (see
-_standard_fpcr)."""
+registers, as A32 defines them (no alignment checks). Float vector ops run under the A32 "standard FPSCR value", whatever
+FPSCR says (T.standard_fp)."""
 from . import a64 as A
 from . import ctx as C
 from .regmap import W15, W16, W17, W22, ZR
@@ -281,16 +281,6 @@ def vld_all_lanes(t):
 
 # --- arithmetic
 
-def _standard_fpcr(t):
-    """A32 NEON float ops use the 'standard FPSCR value' (FZ = DN = 1, round to nearest, AHP from FPSCR), not FPSCR's
-    mode: save FPCR in x15 and set that; _guest_fpcr puts it back"""
-    t.emit(A.mrs_fpcr(W15), A.ubfx(W17, W15, 26, 1), A.lsl_imm(W17, W17, 26), A.movz(W16, 0x0300, 16),
-           A.orr_reg(W17, W17, W16), A.msr_fpcr(W17))
-
-
-def _guest_fpcr(t): t.emit(A.msr_fpcr(W15))
-
-
 FLOAT3 = {'asimd_VADD_float': 'fadd', 'asimd_VSUB_float': 'fsub', 'asimd_VMUL_float': 'fmul', 'asimd_VMIN_float': 'fmin',
           'asimd_VMAX_float': 'fmax', 'asimd_VPADD_float': 'faddp', 'asimd_VRSQRTS': 'frsqrts', 'asimd_VRECPS': 'frecps',
           'asimd_VCEQ_reg_float': 'fcmeq', 'asimd_VCGE_reg_float': 'fcmge', 'asimd_VCGT_reg_float': 'fcmgt',
@@ -305,7 +295,7 @@ def float3(t):
     Q, name = t.f['Q'], t.insn.name
     if t.f['z'] or (name == 'asimd_VPADD_float' and Q): return t.undef()   # z: half precision (not ARMv8.0)
     vload(t, Q, V1, n); vload(t, Q, V2, m)
-    _standard_fpcr(t)
+    t.standard_fp()
     if name in ('asimd_VRECPS', 'asimd_VRSQRTS'):
         # 2 - n * m, or (3 - n * m) / 2, with the product rounded (A64's are fused). A NaN product is left to the fused form: 0 * inf
         # counts as 0 in both, and an operand's NaN gives the default one
@@ -320,7 +310,6 @@ def float3(t):
         t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
         if name == 'asimd_VMLS_float': t.emit(A.v2misc('fneg', Q, 0, V3, V3))
         t.emit(A.v3same('fadd', Q, 0, V0, V0, V3))
-    _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -332,9 +321,8 @@ def vrint(t):
     Q = t.f['Q']
     if t.f['z'] != 2: return t.undef()   # half precision (not ARMv8.0)
     vload(t, Q, V1, m)
-    _standard_fpcr(t)
+    t.standard_fp()
     t.emit(A.v2misc('frint' + t.insn.name[-1].lower(), Q, 0, V0, V1))
-    _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -351,12 +339,11 @@ def by_scalar(t):
     mla = t.insn.name == 'asimd_VMLA_scalar'
     if mla: vload(t, Q, V0, d)
     if F:
-        _standard_fpcr(t)
+        t.standard_fp()
         t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
         if mla:
             if o: t.emit(A.v2misc('fneg', Q, 0, V3, V3))
             t.emit(A.v3same('fadd', Q, 0, V0, V0, V3))
-        _guest_fpcr(t)
     elif mla: t.emit(A.v3same('mls' if o else 'mla', Q, z, V0, V1, V2))
     else: t.emit(A.v3same('mul', Q, z, V0, V1, V2))
     vstore(t, Q, V0 if mla or not F else V3, d)
@@ -371,9 +358,8 @@ def estimate(t):
     if t.f['z'] != 2: return t.undef()
     op = ('f' if F else 'u') + ('rsqrte' if t.insn.name == 'asimd_VRSQRTE' else 'recpe')
     vload(t, Q, V1, m)
-    if F: _standard_fpcr(t)
+    if F: t.standard_fp()
     t.emit(A.v2misc(op, Q, 0, V0, V1))
-    if F: _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -409,9 +395,8 @@ def zero_cmp(t):
     if F: op = 'f' + op
     vload(t, Q, V1, m)
     fp = F and op != 'fneg'
-    if fp: _standard_fpcr(t)
+    if fp: t.standard_fp()
     t.emit(A.v2misc(op, Q, z if not F else 0, V0, V1))
-    if fp: _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -424,9 +409,8 @@ def vcvt_integer(t):
     if t.f['z'] != 2: return t.undef()
     op = ('fcvtzu' if U else 'fcvtzs') if o else ('ucvtf' if U else 'scvtf')
     vload(t, Q, V1, m)
-    _standard_fpcr(t)
+    t.standard_fp()
     t.emit(A.v2misc(op, Q, 0, V0, V1))
-    _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -687,9 +671,8 @@ def float3_more(t):
         or ('facgt' if f['o'] else 'facge')
     vload(t, Q, V1, n); vload(t, Q, V2, m)
     if op in ('fmla', 'fmls'): vload(t, Q, V0, d)
-    _standard_fpcr(t)
+    t.standard_fp()
     t.emit(A.v3same(op, Q, 0, V0, V1, V2))
-    _guest_fpcr(t)
     vstore(t, Q, V0, d)
 
 
@@ -819,7 +802,6 @@ def vcvt_fixed(t):
     if f['i'] < 32: return t.undef()
     su = 'u' if f['U'] else 's'
     vload(t, f['Q'], V1, m)
-    _standard_fpcr(t)
+    t.standard_fp()
     t.emit(A.shift_imm('fcvtz' + su if f['o'] else su + 'cvtf', f['Q'], f['i'], V0, V1))   # both encode 64 - fraction bits
-    _guest_fpcr(t)
     vstore(t, f['Q'], V0, d)
