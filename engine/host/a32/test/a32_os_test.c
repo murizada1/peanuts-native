@@ -94,6 +94,8 @@ int main(void) {
     // a thread's TLR: guest memory, 0x200 bytes, zeroed
     uint32_t tlr = a32_os_tlr_new(&os);
     CHECK(tlr && tlr % 0x200 == 0 && ((volatile uint32_t *)(uintptr_t)tlr)[0x1FC / 4] == 0, "tlr %#x", tlr);
+    uint32_t gone = a32_os_tlr_new(&os); *(volatile uint32_t *)(uintptr_t)(gone + 0x100) = 7; a32_os_tlr_free(&os, gone);   // an ended thread's goes to the next one, clean
+    CHECK(gone != tlr && a32_os_tlr_new(&os) == gone && !*(volatile uint32_t *)(uintptr_t)(gone + 0x100) && a32_os_tlr_new(&os) == gone + 0x200, "a region given back: %#x", gone);
 
     printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails != 0;

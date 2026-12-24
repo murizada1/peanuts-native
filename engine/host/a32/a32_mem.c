@@ -2,10 +2,12 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include "a32_mem.h"
 
@@ -92,4 +94,42 @@ uint32_t a32_mem_reserve(uint32_t size, uint32_t align) {
 
 int a32_mem_commit(uint32_t addr, uint32_t size, int prot) {
     return mprotect((void *)(uintptr_t)addr, size, prot);
+}
+
+/* The stacks made so far. A thread cannot unmap the stack it ends on, so it leaves its thread ID here; tgkill with no signal says when the kernel is done with it.
+   An ID that another thread has taken since only keeps the stack aside a little longer */
+#define GUARD 0x10000u
+static pthread_mutex_t g_stack_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint32_t lo, size; pid_t ended; } *g_stack;   /* lo: above the guard; ended: 0 while a thread has it */
+static int g_nstack, g_cstack;
+
+void *a32_stack_new(uint32_t size) {
+    void *p = NULL;
+    pthread_mutex_lock(&g_stack_mu);
+    for (int i = 0; i < g_nstack && !p; i++)
+        if (g_stack[i].size == size && g_stack[i].ended && syscall(SYS_tgkill, getpid(), g_stack[i].ended, 0) && errno == ESRCH) {
+            g_stack[i].ended = 0; p = (void *)(uintptr_t)g_stack[i].lo;
+            madvise(p, size, MADV_DONTNEED);   /* as new memory */
+        }
+    if (!p && g_nstack == g_cstack) {
+        void *more = realloc(g_stack, (size_t)(g_cstack + 64) * sizeof *g_stack);
+        if (more) { g_stack = more; g_cstack += 64; }
+    }
+    if (!p && g_nstack < g_cstack) {
+        uint32_t lo = a32_mem_reserve(size + GUARD, GUARD);
+        if (lo && !a32_mem_commit(lo + GUARD, size, PROT_READ | PROT_WRITE)) {
+            g_stack[g_nstack].lo = lo + GUARD; g_stack[g_nstack].size = size; g_stack[g_nstack++].ended = 0;
+            p = (void *)(uintptr_t)(lo + GUARD);
+        }
+    }
+    pthread_mutex_unlock(&g_stack_mu);
+    return p;
+}
+
+void a32_stack_leave(void) {
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    pthread_mutex_lock(&g_stack_mu);
+    for (int i = 0; i < g_nstack; i++)
+        if (here >= g_stack[i].lo && here - g_stack[i].lo < g_stack[i].size) { g_stack[i].ended = (pid_t)syscall(SYS_gettid); break; }
+    pthread_mutex_unlock(&g_stack_mu);
 }

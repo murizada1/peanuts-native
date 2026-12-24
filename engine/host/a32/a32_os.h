@@ -11,6 +11,7 @@ typedef struct a32_os {
     uint32_t stack_lo, stack_size;           /* stack region (MapMemory destinations) */
     uint32_t alias_lo, alias_size;
     uint32_t tlr_lo, tlr_next, tlr_end;      /* ThreadLocalRegion pool */
+    uint32_t tlr_free;                       /* the last one given back, its first word the one before it; 0: none */
     uint32_t mapped_n;
     struct { uint32_t dst, src, size; } mapped[256];   /* MapMemory'd ranges (stack region) */
 } a32_os;
@@ -22,3 +23,5 @@ int a32_os_svc(a32_os *os, a32_ctx *c, uint32_t num);
 int a32_os_undef(a32_os *os, a32_ctx *c, uint32_t word);
 /* a new ThreadLocalRegion (0x200 bytes, zero) in guest memory: its address, 0 if the pool is full */
 uint32_t a32_os_tlr_new(a32_os *os);
+/* its thread has ended */
+void a32_os_tlr_free(a32_os *os, uint32_t tlr);
