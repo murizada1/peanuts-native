@@ -15,12 +15,10 @@ HLE_FORCE("_ZN2nn2oe15SetCpuBoostModeENS0_12CpuBoostModeE", "CPU boost mode; the
 HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display version (by the main build ID)", void, h_oe_DispVer, char *v) {
     const char *ver = "1.0.0";
 #ifdef DM_RUNTIME_PROFILE   // the generic host reads the profile's own table instead of a static const initialized from the macro
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-        for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcmp(g_mod[i].build_id, g_profile.display_versions[j].build)) ver = g_profile.display_versions[j].ver;
+    for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcmp(dm_main_build(), g_profile.display_versions[j].build)) ver = g_profile.display_versions[j].ver;
 #else
     static const struct { const char *build, *ver; } k[] = {DM_GAME_DISPLAY_VERSIONS};
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-        for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(g_mod[i].build_id, k[j].build)) ver = k[j].ver;
+    for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(dm_main_build(), k[j].build)) ver = k[j].ver;
 #endif
     memset(v, 0, 16); strlcpy(v, ver, 16);
 }
@@ -45,7 +43,8 @@ HLE_FORCE("_ZN2nn4time21GetDeviceLocationNameEPNS0_12LocationNameE", "device tim
 HLE_FORCE("_ZN2nn4time26StandardNetworkSystemClock14GetCurrentTimeEPNS0_9PosixTimeE", "network clock (offline, unavailable)", Result, h_time_NetNow, int64_t *out) { (void)out; return RES_FAIL; }
 HLE_FORCE("_ZN2nn4time8FinalizeEv", "pairs with Initialize; the host has no session", Result, h_time_Finalize, void) { return RES_OK; }
 // "Ensure network clock availability" async task: no request is sent; the finish event fires immediately and the result is failure. The object itself is untouched (constructor / destructor no-ops), the event lives in host static storage
-static _Alignas(16) uint8_t g_ev_netclock[0x100];
+static _Alignas(16) uint8_t g_ev_netclock_own[0x100]; static void *g_ev_netclock_low;
+#define g_ev_netclock dm_for_guest(&g_ev_netclock_low, g_ev_netclock_own, sizeof g_ev_netclock_own)
 HLE_FORCE("_ZN2nn4time39AsyncEnsureNetworkClockAvailabilityTaskC1Ev", "network clock task constructor; the host opens no session", void, h_time_NcCtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn4time39AsyncEnsureNetworkClockAvailabilityTaskD1Ev", "network clock task destructor; no session to close", void, h_time_NcDtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn4time39AsyncEnsureNetworkClockAvailabilityTask10InitializeENS_2os14EventClearModeE", "network clock task init (offline)", Result, h_time_NcInit, void *self, int mode) { (void)self; (void)mode; return RES_OK; }
@@ -70,11 +69,11 @@ static font_t font_map(const char *p) {
     font_t f = {0}; int fd = open(p, O_RDONLY); struct stat st;
     if (fd < 0 || fstat(fd, &st)) { if (fd >= 0) close(fd); return f; }
     size_t n = (size_t)st.st_size;
-    uint8_t *m = mmap(NULL, n + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    uint8_t *m = dm_guest_ptr4 ? dm_guest_low_keep(n + 8) : mmap(NULL, n + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);   // the game reads it
     if (m == MAP_FAILED) { LOG("[RED] shared font memory allocation failed (%zu bytes)", n + 8); close(fd); return f; }
     size_t got = 0; while (got < n) { ssize_t r = pread(fd, m + 8 + got, n - got, (off_t)got); if (r <= 0) break; got += (size_t)r; }
     close(fd);
-    if (got != n) { LOG("[RED] shared font read short: %s (%zu / %zu bytes)", p, got, n); munmap(m, n + 8); return f; }
+    if (got != n) { LOG("[RED] shared font read short: %s (%zu / %zu bytes)", p, got, n); if (!dm_guest_ptr4) munmap(m, n + 8); return f; }
     uint32_t done = 0x18029a7fu, len = __builtin_bswap32((uint32_t)n ^ 0x49621806u);
     memcpy(m, &done, 4); memcpy(m + 4, &len, 4);
     f.p = m; f.n = n + 8; snprintf(f.src, sizeof f.src, "%s", p); return f;
@@ -225,7 +224,7 @@ HLE_FORCE("_ZN2nn6fontll18ScalableFontEngine10InitializeEPvj", "a work buffer th
         int i = 0;
         while (i < FONT_ENGINES && font_work[i].self && font_work[i].self != self) i++;
         if (i < FONT_ENGINES) {
-            if (!font_work[i].host && !(font_work[i].host = malloc(FONT_WORK_MIN))) die("font engine work memory");
+            if (!font_work[i].host && !(font_work[i].host = dm_guest_ptr4 ? dm_guest_low_keep(FONT_WORK_MIN) : malloc(FONT_WORK_MIN))) die("font engine work memory");
             font_work[i].self = self; font_work[i].game = buf;
             buf = font_work[i].host; size = FONT_WORK_MIN;
         } else LOG("[RED] more than %d font engines with a small work buffer: this one keeps the game's", FONT_ENGINES);
@@ -269,11 +268,13 @@ HLE_FORCE("_ZN2nn2pl17GetSharedFontSizeENS0_14SharedFontTypeE", "shared font siz
 //   BFTTF header, and the game hands each address straight to ScalableFontEngine::LoadFont (main+0x501ff0), so this always gives the TTF itself, whatever font_skip says. Unhooked, the SDK opens the pl service and aborts
 //   in nn::sm::Initialize. All six types in their numeric order, whatever the language, as the pl service reimplementations do; types 0-4 are one font unless a CJK font was found (font_resolve)
 typedef struct { uint32_t type, pad; const void *address; size_t size; } pl_font_data_t;
+typedef struct { uint32_t type, address, size; } pl_font_data32_t;   // a 32-bit game's
 HLE_FORCE("_ZN2nn2pl13GetSharedFontEPiPNS0_14SharedFontDataEiNS_8settings12LanguageCodeE", "every shared font: the stand-in TTFs (past the BFTTF header), types 0-5 in order", unsigned, h_pl_GetSharedFont, int *count, pl_font_data_t *out, int max, uint64_t lang) {
     (void)lang; int n = 0;
     for (int t = 0; t < 6; t++) {
         font_t f = font_get(t); if (!f.p) continue;
-        if (n < max) out[n] = (pl_font_data_t){ (uint32_t)t, 0, f.p + 8, f.n - 8 };
+        if (n < max && dm_guest_ptr4) ((pl_font_data32_t *)(void *)out)[n] = (pl_font_data32_t){ (uint32_t)t, (uint32_t)(uintptr_t)f.p + 8, (uint32_t)f.n - 8 };
+        else if (n < max) out[n] = (pl_font_data_t){ (uint32_t)t, 0, f.p + 8, f.n - 8 };
         n++;
     }
     *count = n; return n > 0;

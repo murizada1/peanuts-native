@@ -396,7 +396,8 @@ static int up(void) {
 static void push(const job_t *j) {
     uint64_t t0 = wns();
     pthread_mutex_lock(&g_mu);
-    while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
+    extern int dm_guest_ptr4; const uint64_t room = dm_guest_ptr4 ? NJOB : 256;   // a 64-bit game keeps the queue it was checked with
+    while (g_qin - g_qout >= room || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
     g_q[g_qin % NJOB] = *j; g_qin++; if (j->kind == J_PRESENT) g_pres_in++;
     pthread_cond_broadcast(&g_cv);

@@ -13,6 +13,7 @@ HARNESS = r'''
 #include <stdio.h>
 #include <string.h>
 enum { ARG_UTF8 = 0x3bd };
+static int dm_guest_ptr4;   // a 64-bit game (dm.h); t_a32_reach.c has the other
 #include "excerpt.c"
 int main(void) {   // prints, per capacity, the String's first 6 bytes (0xAA = untouched)
     static uint8_t arg[0x400];   // isUseUtf8 = 0: UTF-16 output

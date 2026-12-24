@@ -624,6 +624,7 @@ static int gai_waiting(const char *node, const char *serv, const struct addrinfo
 // result's address from +0x18 (main+0x1270f0, Pia's NAT check). With BSD's order there it took the canonical name for the address (the NAT check sent to
 // 49.45.37.46, "1-%." of "nncs1-%.n.n.srv.nintendo.net", and failed with 2618-0201). typed: the second form. Its sockaddr is the guest's either way
 static int sk_getaddrinfo_(const char *node, const char *serv, const void *hints, void **res, int typed) {
+    if (dm_guest_ptr4) { if (res) *res = NULL; return EAI_FAIL; }   // a 32-bit game's addrinfo has 4-byte pointers, and it could not read the host's list: no network for it yet
     if (res) *res = NULL;
     struct addrinfo hh = {.ai_family = AF_INET}, *hr = NULL;
     if (hints) { const int32_t *hi = hints; int fam = typed ? ((const uint8_t *)hints)[4] : hi[1];
@@ -793,7 +794,8 @@ PN_FORCE("_ZN2nn6socket12GetLastErrnoEv", WHY ": the last socket error", int, pn
 PN_FORCE("_ZN2nn6socket12GetLastErrorEv", WHY ": the last socket error", int, pn_sk_Error, void) { return t_err; }
 PN_FORCE_BIG("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_", WHY ": with Nextendo Network's redirect", int, pn_sk_Gai, const char *h, const char *s, const void *hi, void **r) { return sk_getaddrinfo(h, s, hi, r); }
 PN_FORCE("_ZN2nn6socket12FreeAddrInfoEP8addrinfo", WHY, void, pn_sk_FreeAi, void *ai) { sk_freeaddrinfo(ai); }
-PN_FORCE("_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", WHY, const char *, pn_sk_GaiStr, int e) { return gai_strerror(e); }
+static const char *sk_gaistr(int e) { static void *low; return dm_guest_ptr4 ? dm_for_guest(&low, "network unavailable", sizeof "network unavailable") : gai_strerror(e); }
+PN_FORCE("_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", WHY, const char *, pn_sk_GaiStr, int e) { return sk_gaistr(e); }
 
 // socket, later SDKs' overloads (SockAddr / PollFd / FdSet / TimeVal and enum arguments: the same layouts and numbers)
 PN_FORCE("_ZN2nn6socket6SocketENS0_6FamilyENS0_4TypeENS0_8ProtocolE", WHY, int, pn_sk2_Socket, int d, int t, int p) { return sk_socket(d, t, p); }

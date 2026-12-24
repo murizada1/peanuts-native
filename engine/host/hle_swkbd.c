@@ -108,7 +108,9 @@ typedef int (*swkbd_input_fn)(const char *title, const char *sub, const char *gu
 // the text check (issue 292); swkbd_put is the old tail of swkbd_show
 // Writes text into the game's String {+0 buffer, +8 capacity} per the arg's encoding, truncated to the character limit (UTF-16 units)
 static void swkbd_put(void *out, const uint8_t *arg, int32_t maxlen, const char *text) {
-    uint8_t *buf; uint64_t cap; memcpy(&buf, (uint8_t *)out, 8); memcpy(&cap, (uint8_t *)out + 8, 8);
+    uint8_t *buf; uint64_t cap;
+    if (dm_guest_ptr4) { uint32_t w[2]; memcpy(w, out, 8); buf = (uint8_t *)(uintptr_t)w[0]; cap = w[1]; }   // a 32-bit game's String: a word each
+    else { memcpy(&buf, (uint8_t *)out, 8); memcpy(&cap, (uint8_t *)out + 8, 8); }
     if (!buf || !cap) return;                                // same as the SDK: if String has no buffer, the text is not read
     memset(buf, 0, cap);
     uint16_t u16[1003]; size_t n = swkbd_u8_to_u16(text, maxlen > 0 ? (size_t)maxlen : 1002, u16, 1003);
@@ -152,7 +154,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    const uint8_t *work; memcpy(&work, arg + g_swkbd_layout.work, 8);   // the SDK's offset
+    const uint8_t *work = NULL; if (g_swkbd_layout.work >= 0) memcpy(&work, arg + g_swkbd_layout.work, dm_guest_ptr4 ? 4 : 8);   // the SDK's offset
     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
 
     const char *script = getenv("DM_KBD");
@@ -188,7 +190,24 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
 }
 
 // the layout of the SDK the game ships (swkbd_layout_read); the setters run in the SDK as they are, so their code is the SDK's
+// A 32-bit SDK's: the texts and numbers of ShowKeyboardArg lie where they do in a 64-bit one (no pointer comes before them), the work buffer's pointer is a word, at the offset
+// SetInitialText's ARM code loads it from (ldr r<any>, [r0 or a copy of it, #imm]). Not found: no initial text. The text check is not made
+int swkbd_a32_ldr_arg(const uint32_t *c, int n) {
+    uint32_t bases = 1;
+    for (int i = 0; i < n; i++) {
+        if ((c[i] & 0xFFFF0FFFu) == 0xE1A00000u) { bases |= 1u << (c[i] >> 12 & 15); continue; }   // mov r<d>, r0
+        if ((c[i] & 0xFFF00000u) == 0xE5900000u && (bases >> (c[i] >> 16 & 15) & 1) && (c[i] & 0xFFF) > ARG_INIT_LEN) return (int)(c[i] & 0xFFF);
+    }
+    return -1;
+}
 static void swkbd_layout_from_sdk(void) {
+    if (dm_guest_ptr4) {
+        const uint32_t *set = dm_guest_code("_ZN2nn5swkbd18SetInitialTextUtf8EPNS0_15ShowKeyboardArgEPKc");
+        if (!set) set = dm_guest_code("_ZN2nn5swkbd14SetInitialTextEPNS0_15ShowKeyboardArgEPKDs");
+        g_swkbd_layout = (swkbd_layout_t){set && !((uintptr_t)set & 3) ? swkbd_a32_ldr_arg(set, 64) : -1, -1, -1, -1, -1};
+        LOG("swkbd: a 32-bit game's ShowKeyboardArg, work buffer at +%#x", g_swkbd_layout.work);
+        return;
+    }
     const uint32_t *init = guest_sym("_ZN2nn5swkbd18SetInitialTextUtf8EPNS0_15ShowKeyboardArgEPKc");
     if (!init) init = guest_sym("_ZN2nn5swkbd14SetInitialTextEPNS0_15ShowKeyboardArgEPKDs");
     swkbd_layout_read(init, guest_sym("_ZN2nn5swkbd20SetTextCheckCallbackEPNS0_15ShowKeyboardArgEPFNS0_15TextCheckResultEPvPmPNS0_6StringEE"),
@@ -322,11 +341,13 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
         static ikb_str_arg_u8 a8; memset(&a8, 0, sizeof a8);
         swkbd_u16_to_u8(a.str, n, a8.str, sizeof a8.str);
         a8.length = (int32_t)n; a8.cursor = (int32_t)n;
-        if (changed_u8) changed_u8(&a8);
-        if (enter_u8) enter_u8(&a8);
+        static void *low; ikb_str_arg_u8 *to = dm_for_guest(&low, &a8, sizeof a8); if (to != &a8) *to = a8;   // the callbacks read it
+        if (changed_u8) changed_u8(to);
+        if (enter_u8) enter_u8(to);
     } else {
-        if (changed) changed(&a);
-        if (enter) enter(&a);
+        static void *low; ikb_str_arg *to = dm_for_guest(&low, &a, sizeof a); if (to != &a) *to = a;
+        if (changed) changed(to);
+        if (enter) enter(to);
     }
 
     return 1;

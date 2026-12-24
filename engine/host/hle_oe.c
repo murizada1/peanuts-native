@@ -31,7 +31,8 @@ static _Atomic int g_ntf_opmode, g_ntf_perfmode, g_ntf_gfxscale;          // onl
 // which does not clear it, then pops until the queue is empty; when the event was only ever signalled, the first focus change on iOS left it set and the thread spun on a core
 // (995 ms/s, 5-6 W on an iPhone). The count is read and the event set or cleared under g_mq_lock, so a push racing a pop cannot leave it cleared over a queued notification
 // (lock order g_mq_lock → G → g_se_lock; nothing takes g_mq_lock while holding G)
-static uint8_t g_mq_ev[0x80] __attribute__((aligned(16)));
+static uint8_t g_mq_ev_own[0x80] __attribute__((aligned(16))); static void *g_mq_ev_low;
+#define g_mq_ev dm_for_guest(&g_mq_ev_low, g_mq_ev_own, sizeof g_mq_ev_own)   // the game waits on it
 static _Atomic int g_mq_ev_on;
 static void mq_ev_sync(void) {
     if (!atomic_load(&g_mq_ev_on)) return;

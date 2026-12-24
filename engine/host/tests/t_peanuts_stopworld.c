@@ -7,6 +7,7 @@
 //   2. a thread that stays in host code makes the stop give up within its bound: -1, and every thread runs again (nothing stays held: a thread SVC still returns);
 //   3. a thread inside an SVC counts as stopped at once and cannot return to game code before the resume; a thread in a native wait cannot come back from it either;
 //   4. a companion helper's code range counts as game code (dm_guest_code_range): a thread in it is stopped, where without the range it never would be;
+//      so does what guest_code_hook answers for, a 32-bit game's translated code, and its registers come from guest_context_hook;
 //   5. a thread the game itself paused (SetThreadActivity) is still paused after a stop and resume of all threads;
 //   6. 300 stops in a row with the threads running between them: none hangs, none finds a thread moving;
 //   7. a thread started while a stop is waiting for another is stopped too (it was never asked: the threads were looked at once, before the wait);
@@ -185,6 +186,10 @@ static int still(work_t *ws, int n) {
 }
 int dm_guest_stop_all(uint64_t timeout_ns); void dm_guest_resume_all(void); int dm_guest_stopped_in(uint64_t lo, uint64_t hi); void dm_guest_code_range(uint64_t lo, uint64_t hi);
 
+static int in_helper(uint64_t pc) { return pc >= (uint64_t)(uintptr_t)__start_helpercode && pc < (uint64_t)(uintptr_t)__stop_helpercode; }
+static int g_ctx_running;
+static void my_context(void *out, const uint64_t *svc, const uint64_t *x, uint64_t pc) { hz_ctx_t *o = out; g_ctx_running = !svc && x && in_helper(pc); o->r[13] = 0x1234; o->pc = 0x5678; }
+
 int main(void) {
     signal(SIGALRM, on_alarm); alarm(60);
     setenv("DM_CORE_PREEMPT", "0", 1);
@@ -232,9 +237,19 @@ int main(void) {
     check(1, "both run game code after it");
 
     // 4
-    start(t_helper, &g_helper); until_moving(&g_helper);
+    uint32_t hh = start(t_helper, &g_helper); until_moving(&g_helper);
     r = dm_guest_stop_all(20000000ull);
     check(r == -1, "a thread in a helper's code, with the range not registered: taken for host code, the stop gives up (the case before this change)");
+    // the same thread as a 32-bit game's would stand: in translated code, which only guest_code_hook knows (engine/host/a32), and its registers from guest_context_hook
+    guest_code_hook = in_helper; guest_context_hook = my_context; usleep(1000);
+    r = dm_guest_stop_all(200000000ull);
+    int tq = r == 0 && still(&g_helper, 1);
+    if (r == 0) dm_guest_resume_all();
+    uint64_t pq[32] = {hh, 1}, cq[32] = {0}, back[32] = {hh, 0}; hz_ctx_t ctx; cq[0] = (uint64_t)(uintptr_t)&ctx; cq[1] = hh;
+    svc_thread(0x32, pq); svc_thread(0x33, cq); svc_thread(0x32, back);
+    check(r == 0 && tq, "a 32-bit game's thread stops in its translated code (guest_code_hook)");
+    check(!pq[0] && !cq[0] && ctx.r[13] == 0x1234 && ctx.pc == 0x5678 && g_ctx_running, "and svcGetThreadContext3 gives its own registers (guest_context_hook)");
+    guest_code_hook = NULL; guest_context_hook = NULL;
     dm_guest_code_range(hlo, hhi);
     usleep(1000);
     r = dm_guest_stop_all(200000000ull);

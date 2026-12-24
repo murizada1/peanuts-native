@@ -55,7 +55,8 @@ HLE_FORCE_BIG("_ZN2nn2ec24ShowShopAddOnContentListEv", "shop applet, out of scop
 // Super Kirby Clash and Star Fox wait on the purchased-item notification after account selection / boot. The guest SDK's initializer
 // uses an AOC service session which the offline host does not open. There are no purchases to enqueue: give every
 // watcher the same borrowed, unsignalled SystemEvent for the life of the process, including after reinitialization.
-static _Alignas(16) uint8_t purchase_event[0x80];
+static _Alignas(16) uint8_t purchase_event_own[0x80]; static void *purchase_event_low;
+#define purchase_event dm_for_guest(&purchase_event_low, purchase_event_own, sizeof purchase_event_own)
 static pthread_once_t purchase_event_once = PTHREAD_ONCE_INIT;
 static void bind_purchase_event(void) { hle_bind_system_event(purchase_event, 0); }
 HLE_FORCE("_ZN2nn2ec24InitializePurchasedEventEv", "offline purchased-item queue is empty", void, h_ec_InitPurchased, void) {}
@@ -166,6 +167,11 @@ static void *ngc_vtable(void) {
     return &vt[2];
 }
 HLE_FORCE("_ZN2nn3ngc15ProfanityFilterC1Ev", "profanity filter, the word list is in a system save; the host builds none and gives the object a host vtable", void, h_ngc_Ctor, void *self) {
+    if (dm_guest_ptr4) {   // a 32-bit game calls through 4-byte slots: the SDK's own table, whose entries the host replaces by name (Initialize, the checks) are the host's there
+        uint8_t *t = dm_guest_code ? dm_guest_code("_ZTVN2nn3ngc15ProfanityFilterE") : NULL; uint32_t at = (uint32_t)(uintptr_t)(t + 8);
+        if (t && self) memcpy(self, &at, sizeof at);
+        return;
+    }
     void *vt = ngc_vtable(); if (vt && self) memcpy(self, &vt, sizeof vt);
 }
 HLE_FORCE("_ZN2nn3ngc15ProfanityFilterD1Ev", "profanity filter", void, h_ngc_Dtor, void *self) { (void)self; }
@@ -227,7 +233,8 @@ HLE_FORCE("_ZN2nn10streamplay24CreateIndividualDisplaysEi", "guest displays: non
 HLE_FORCE("_ZN2nn10streamplay25DestroyIndividualDisplaysEv", "guest displays: none (no guest)", void, h_stpl_DestroyDisplays, void) {}
 HLE_FORCE("_ZN2nn10streamplay21GetNativeWindowHandleENS0_7GuestIdE", "guest window: none (no guest)", void *, h_stpl_NativeWindow, int guest) { (void)guest; return NULL; }
 // The connection state change event: a host-owned SystemEvent, bound on first use and never signaled (the state never changes)
-static uint8_t g_stpl_ev[0x80] __attribute__((aligned(16)));
+static uint8_t g_stpl_ev_own[0x80] __attribute__((aligned(16))); static void *g_stpl_ev_low;
+#define g_stpl_ev dm_for_guest(&g_stpl_ev_low, g_stpl_ev_own, sizeof g_stpl_ev_own)
 HLE_FORCE("_ZN2nn10streamplay30GetConnectionStateChangedEventEv", "streamplay connection state event: bound, never signaled", void *, h_stpl_ConnEv, void) {
     hle_bind_system_event(g_stpl_ev, 0); return g_stpl_ev; }
 HLE_FORCE("_ZN2nn10streamplay18GetConnectionStateEPNS0_15ConnectionStateE", "streamplay connection state: not connected (0)", void, h_stpl_ConnState, uint32_t *s) { *s = 0; }
