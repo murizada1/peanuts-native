@@ -38,7 +38,7 @@ def address(t, offset_imm=None, wide_reg=False):
             shifted(t, W16, m, KIND[f['r']], f['v'])
             t.emit((A.add_reg if u else A.sub_reg)(W16, base, W16))
         else:
-            t.emit((A.add_reg if u else A.sub_reg)(W16, base, m))
+            t.emit((A.add_reg if u else A.sub_reg)(W16, base, m, 'lsl', f.get('lsl', 0)))   # lsl: Thumb-2's, which A32's halfword loads have no form for
     if p: return W16, bool(w)
     if base == n: t.emit(A.mov_reg(W17, n))   # post-index: access at the old base
     return W17, True
@@ -169,7 +169,7 @@ def dsb(t): t.emit(0xD503309F | t.f['o'] << 8)
 def isb(t): t.emit(A.isb())
 
 
-@emitter('arm_PLD_imm', 'arm_PLD_reg', 'arm_NOP', 'arm_YIELD', 'arm_WFE', 'arm_WFI', 'arm_SEV')
+@emitter('arm_PLD_imm', 'arm_PLD_reg', 'arm_PLI_imm', 'arm_PLI_reg', 'arm_NOP', 'arm_YIELD', 'arm_WFE', 'arm_WFI', 'arm_SEV', 'arm_SEVL')
 def hint(t): t.emit(A.nop())
 
 

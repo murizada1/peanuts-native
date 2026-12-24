@@ -63,14 +63,20 @@ def _fixed(m): return bin(m.mask).count('1')
 _SHA1 = [(f'v8_SHA1{n}', f'SHA1{n}', p, 'v8') for n, p in (
     ('C', '111100100D00nnnndddd1100NQM0mmmm'), ('P', '111100100D01nnnndddd1100NQM0mmmm'), ('M', '111100100D10nnnndddd1100NQM0mmmm'),
     ('SU0', '111100100D11nnnndddd1100NQM0mmmm'), ('H', '111100111D11zz01dddd001011M0mmmm'), ('SU1', '111100111D11zz10dddd001110M0mmmm'))]
-_ARM = sorted((_Matcher(r) for r in ARM), key=lambda m: -_fixed(m))   # sorted() is stable
+# dynarmic's lists leave these out as well; every ARMv7 core has them
+_NEON = [(f'asimd_{fn}', name, p, 'ASIMD') for fn, name, p in (
+    ('VADDHN', 'VADDHN/VRADDHN', '1111001U1Dzznnnndddd0100N0M0mmmm'), ('VSUBHN', 'VSUBHN/VRSUBHN', '1111001U1Dzznnnndddd0110N0M0mmmm'),
+    ('VQDMULL', 'VQDMULL', '111100101Dzznnnndddd1101N0M0mmmm'), ('VQDMLAL', 'VQDMLAL/VQDMLSL', '111100101Dzznnnndddd10o1N0M0mmmm'),
+    ('VQDMLAL_scalar', 'VQDMLAL/VQDMLSL (scalar)', '111100101Dzznnnndddd0o11N1M0mmmm'), ('VQRSHL', 'VQRSHL', '1111001U0Dzznnnndddd0101NQM1mmmm'))]
+_PLI = [('arm_PLI_imm', 'PLI (imm)', '11110100u101nnnn1111iiiiiiiiiiii', 'v7'), ('arm_PLI_reg', 'PLI (reg)', '11110110u101nnnn1111iiiiitt0mmmm', 'v7')]
+_ARM = sorted((_Matcher(r) for r in _PLI + ARM), key=lambda m: -_fixed(m))   # sorted() is stable
 _vfp = [_Matcher(r) for r in VFP]
 _VFP_UNCOND = [m for m in _vfp if m.mask & 0xF0000000 == 0xF0000000]
 _VFP_COND = [m for m in _vfp if m.mask & 0xF0000000 != 0xF0000000]
 _FIRST = {'VBIC, VMOV, VMVN, VORR (immediate)', 'VEXT', 'VTBL', 'VTBX', 'VDUP (scalar)'}
 _LAST = {'VMLA (scalar)', 'VMLAL (scalar)', 'VQDMLAL/VQDMLSL (scalar)', 'VMUL (scalar)', 'VMULL (scalar)', 'VQDMULL (scalar)',
          'VQDMULH (scalar)', 'VQRDMULH (scalar)'}
-_asimd = [_Matcher(r) for r in _SHA1 + ASIMD]
+_asimd = [_Matcher(r) for r in _SHA1 + _NEON + ASIMD]
 _ASIMD = ([m for m in _asimd if m.name in _FIRST]
           + sorted((m for m in _asimd if m.name not in _FIRST and m.name not in _LAST), key=lambda m: -_fixed(m))
           + [m for m in _asimd if m.name in _LAST])
