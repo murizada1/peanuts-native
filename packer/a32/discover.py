@@ -8,6 +8,7 @@ import struct
 from typing import NamedTuple
 
 from .decode import decode_any
+from . import thumb as thumb2
 
 R_ARM_ABS32, R_ARM_GLOB_DAT, R_ARM_JUMP_SLOT, R_ARM_RELATIVE = 2, 21, 22, 23
 DT_INIT, DT_FINI, DT_INIT_ARRAY, DT_FINI_ARRAY, DT_INIT_ARRAYSZ, DT_FINI_ARRAYSZ = 12, 13, 25, 26, 27, 28
@@ -18,10 +19,14 @@ RELATIVE_LOOKBACK = 12   # the same before the load of a table of offsets (_rela
 
 class Report(NamedTuple):
     reached: set        # every word address walked as A32 code
-    thumb: set          # odd (Thumb) targets found: not translated
+    thumb: set          # odd (Thumb) targets found and not translated
     unbounded: list     # table-jump sites whose bound was not found (their cases reach the host's lookup at run time)
     undecoded: list     # addresses where a walk met a word no A32 pattern takes (the walk stops there)
     seeds: int
+    tcode: dict = {}    # Thumb code reached by blx <imm>: address -> thumb.Ins
+    ttables: dict = {}  # its table jumps: address -> targets by index
+    tentries: set = frozenset()   # the functions blx <imm> enters (bit 0 clear)
+    tnotes: list = []   # (entry, why) for Thumb code left out
 
 
 def _u32(img, at): return struct.unpack_from('<I', img, at)[0]
@@ -185,9 +190,21 @@ def discover_report(mod, img, text) -> Report:
         if v & 1: thumb.add(v)
         elif v & 3 == 0 and v not in reached: work.append(v)
 
+    calls, tried, tcode, ttables, tentries, tnotes = set(), set(), {}, {}, set(), []   # calls: what blx <imm> in walked code enters
+
+    def thumb_code():
+        """walks the Thumb functions newly called; the A32 code they call joins the work"""
+        for v in sorted(calls - tried):
+            tried.add(v)
+            try: code, arm, tables = thumb2.walk(img, lo, hi, [v & ~1])
+            except thumb2.Unknown as e: tnotes.append((v, str(e))); continue
+            tcode.update(code); ttables.update(tables); tentries.add(v & ~1); thumb.discard(v)
+            for a in arm: target(a)
+        return bool(work)
+
     s = seeds(mod, img, lo, hi)
     for v in s: target(v)
-    while work:
+    while work or thumb_code():
         pc = work.pop()
         while lo <= pc < hi and pc not in reached:
             word = _u32(img, pc)
@@ -206,7 +223,9 @@ def discover_report(mod, img, text) -> Report:
                 target(pc + 8 + _sext(f['v'] << 2, 26))
                 falls = name == 'arm_BL' or cond != COND_AL
             elif name == 'arm_BLX_imm':
-                target((pc + 8 + _sext(f['v'] << 2 | f['h'] << 1, 26)) | 1)
+                v = (pc + 8 + _sext(f['v'] << 2 | f['h'] << 1, 26)) | 1
+                target(v)
+                if lo <= v < hi: calls.add(v)
             elif name == 'arm_UDF':
                 falls = False
             elif name.startswith('arm_') and name != 'arm_BLX_reg' and (
@@ -237,7 +256,7 @@ def discover_report(mod, img, text) -> Report:
                             if base + 4 * i + 4 <= hi: target((base + _sext(_u32(img, base + 4 * i), 32)) & 0xFFFFFFFF)
             if not falls: break
             pc += 4
-    return Report(reached, thumb, unbounded, undecoded, len(s))
+    return Report(reached, thumb - {a | 1 for a in tentries}, unbounded, undecoded, len(s), tcode, ttables, tentries, tnotes)
 
 
 def discover(mod, img, text) -> set:

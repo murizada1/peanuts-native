@@ -293,7 +293,8 @@ def _guest_fpcr(t): t.emit(A.msr_fpcr(W15))
 
 FLOAT3 = {'asimd_VADD_float': 'fadd', 'asimd_VSUB_float': 'fsub', 'asimd_VMUL_float': 'fmul', 'asimd_VMIN_float': 'fmin',
           'asimd_VMAX_float': 'fmax', 'asimd_VPADD_float': 'faddp', 'asimd_VRSQRTS': 'frsqrts', 'asimd_VRECPS': 'frecps',
-          'asimd_VCEQ_reg_float': 'fcmeq', 'asimd_VCGE_reg_float': 'fcmge', 'asimd_VCGT_reg_float': 'fcmgt'}
+          'asimd_VCEQ_reg_float': 'fcmeq', 'asimd_VCGE_reg_float': 'fcmge', 'asimd_VCGT_reg_float': 'fcmgt',
+          'v8_VMAXNM': 'fmaxnm', 'v8_VMINNM': 'fminnm'}
 
 
 @emitter(*FLOAT3, 'asimd_VMLA_float', 'asimd_VMLS_float')
@@ -319,6 +320,20 @@ def float3(t):
         t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
         if name == 'asimd_VMLS_float': t.emit(A.v2misc('fneg', Q, 0, V3, V3))
         t.emit(A.v3same('fadd', Q, 0, V0, V0, V3))
+    _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter(*(f'v8_VRINT{x}' for x in 'NXAZMP'))
+def vrint(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    Q = t.f['Q']
+    if t.f['z'] != 2: return t.undef()   # half precision (not ARMv8.0)
+    vload(t, Q, V1, m)
+    _standard_fpcr(t)
+    t.emit(A.v2misc('frint' + t.insn.name[-1].lower(), Q, 0, V0, V1))
     _guest_fpcr(t)
     vstore(t, Q, V0, d)
 

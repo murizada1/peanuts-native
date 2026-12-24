@@ -10,6 +10,7 @@ from .decode import decode_any
 from .discover import discover_report, Report
 from .nso32 import read_module32
 from .translate import translate_block, LATER
+from .thumb import THUMB_ENTRY, Unknown, translate_thumb
 
 A32_FORMAT = 2
 # The code blob starts with the veneer every exit branches to: ldr x16, #8; br x16; .quad <host exit stub>. The loader
@@ -68,12 +69,15 @@ def translate_module(img, segments, mod=None, progress=None) -> Translation:
     lo, size = segments[0]
     progress('discover')
     rep = discover_report(mod, img, (lo, size))
-    reached = rep.reached | leftovers(img, lo, size, rep.reached)
+    twords = {a + k & ~3 for a, i in rep.tcode.items() for k in range(0, i.size, 2)}   # the words Thumb code is in: not A32
+    # the exception table names a Thumb function without bit 0, so the A32 walk starts there too and soon stops: the call is what says Thumb
+    if len(both := twords & rep.reached) * 8 > len(twords): raise Unknown(f'{len(both)} words walked both as A32 and as Thumb, from {min(both):#x}')
+    reached = (rep.reached | leftovers(img, lo, size, rep.reached)) - twords
     table = [0] * (size // 4)
     code = bytearray(VENEER_CODE)
     relocs, far, undefs = [], [], []
 
-    def lookup(g): return LATER if g in reached else None
+    def lookup(g): return LATER if (g & ~1 in rep.tentries if g & 1 else g in reached) else None
 
     rs = runs(sorted(reached))
     for k, (start, n) in enumerate(rs):
@@ -86,9 +90,20 @@ def translate_module(img, segments, mod=None, progress=None) -> Translation:
         far += [(base + at, t) for at, t in blk.far]
         undefs += [u for u in blk.undefs if u[0] in rep.reached]
         code += blk.code
+    thumb_at = {}
+    if rep.tcode:
+        base = len(code)
+        blk = translate_thumb(rep.tcode, rep.ttables, base, lookup, JUMP)
+        thumb_at = {a: base + off for a, off in blk.entries.items()}
+        relocs += [base + r for r in blk.relocs]
+        far += [(base + at, t) for at, t in blk.far]
+        code += blk.code
+        for a in blk.lookups | set(rep.tentries):   # what a guest register can hold: the runtime finds it by its word
+            if table[(a - lo) // 4]: raise Unknown(f'two Thumb addresses in one word at {a:#x}')
+            table[(a - lo) // 4] = thumb_at[a] | THUMB_ENTRY
     progress('link')
     for at, t in far:
-        struct.pack_into('<I', code, at, A.b(at, table[(t - lo) // 4]))
+        struct.pack_into('<I', code, at, A.b(at, thumb_at[t & ~1] if t & 1 else table[(t - lo) // 4]))
     return Translation(bytes(code), struct.pack(f'<{len(table)}I', *table), lo, len(reached) / max(1, size // 4),
                        [g for g, _ in undefs], relocs, rep, undefs)
 
