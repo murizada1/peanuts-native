@@ -48,6 +48,8 @@ def main(argv):
         print(f'undef\t{len(tr.undefs)}', file=f)
         for form, n in forms.most_common(): print(f'undef_form\t{form}\t{n}', file=f)
         print(f'thumb\t{len(rep.thumb)}', file=f)
+        print(f'thumb_translated\t{len(rep.tcode)}\tfunctions\t{len(rep.tentries)}', file=f)
+        for a, why in rep.tnotes: print(f'thumb_left_out\t{a:#x}\t{why}', file=f)
         for a in sorted(rep.thumb)[:100]: print(f'thumb_site\t{a:#x}', file=f)
         print(f'unbounded_table_jumps\t{len(rep.unbounded)}', file=f)
         for a in rep.unbounded[:100]: print(f'unbounded_site\t{a:#x}', file=f)

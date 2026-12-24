@@ -10,6 +10,8 @@ enum { CODE_HEADER = 32, TABLE_HEADER = 16, FORMAT = 2, VENEER = 32, RET = 8 };
 
 a32_page a32_index[65536];
 
+#define THUMB_ENTRY (1u << 31)   /* a table entry for a Thumb address (packer/a32/thumb.py): only an odd guest address takes it */
+
 static uint32_t u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
 int a32_code_parse(const uint8_t *cf, size_t cl, const uint8_t *tf, size_t tl, a32_code_file *o) {
@@ -58,7 +60,7 @@ int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const c
 
 int a32_module_ret(a32_module *m, uint32_t off) {
     uint32_t k = (off - m->code_lo) / 4;
-    if (off < m->code_lo || (off & 3) || k >= m->table_n || !m->table[k]) return -1;
+    if (off < m->code_lo || (off & 3) || k >= m->table_n || !m->table[k] || m->table[k] & THUMB_ENTRY) return -1;
     uint32_t at = m->table[k], b = 0x14000000u | (((uint32_t)(m->code_size - at) >> 2) & 0x3FFFFFF);
     if (m->code_size - at >= 1u << 27 || mprotect(m->code, MAP_LEN(m->code_size), PROT_READ | PROT_WRITE)) return -1;
     memcpy(m->code + at, &b, 4);
@@ -81,7 +83,7 @@ uint32_t a32_guest_pc_of(a32_rt *rt, const void *host_pc, a32_module **m) {
         if ((uintptr_t)host_pc < (uintptr_t)mod->code || off >= mod->code_size) continue;
         uint32_t best = 0, at = 0;   /* translations are not in guest order: the largest offset at or below off */
         for (uint32_t k = 0; k < mod->table_n; k++)
-            if (mod->table[k] && mod->table[k] <= off && mod->table[k] >= best) { best = mod->table[k]; at = k; }
+            { uint32_t h = mod->table[k] & ~THUMB_ENTRY; if (h && h <= off && h >= best) { best = h; at = k; } }
         if (!best) continue;
         if (m) *m = mod;
         return mod->base + mod->code_lo + 4 * at;
@@ -93,7 +95,10 @@ static const void *lookup(a32_rt *rt, uint32_t pc) {
     for (int i = 0; i < rt->n_mods; i++) {
         a32_module *m = &rt->mods[i];
         uint32_t k = (pc - m->base - m->code_lo) / 4;
-        if (pc - m->base - m->code_lo < 4 * m->table_n) return m->table[k] ? m->code + m->table[k] : NULL;
+        if (pc - m->base - m->code_lo < 4 * m->table_n) {
+            uint32_t h = m->table[k];
+            return h && (h >> 31) == (pc & 1) ? m->code + (h & ~THUMB_ENTRY) : NULL;
+        }
     }
     return NULL;
 }
@@ -111,8 +116,8 @@ int a32_run(a32_rt *rt, a32_ctx *c, uint32_t pc) {
             if (!a32_host_bridge(c, (pc - rt->bridge_lo) / 4)) return A32_STOP_BRIDGE;
             pc = c->next_pc; continue;
         }
-        if (pc & 1) return A32_STOP_THUMB;
         const void *host = lookup(rt, pc);
+        if (!host && pc & 1) return A32_STOP_THUMB;
         if (!host) {
             if (!a32_host_miss(c, pc)) return A32_STOP_MISS;
             pc = c->next_pc; continue;

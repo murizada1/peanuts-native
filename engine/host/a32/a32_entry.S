@@ -59,7 +59,14 @@ a32_jump_stub:                      // from a translation's second veneer: goes 
     br      x17
 1:  mov     w16, #A32_EXIT_LOOKUP
     b       3f
-2:  mov     w16, #A32_EXIT_THUMB
+2:  cbz     x16, 4f                 // a Thumb address: its word's entry when that is a Thumb one (bit 31)
+    ubfx    w22, w15, #2, #14
+    ldr     w22, [x16, x22, lsl #2]
+    tbz     w22, #31, 4f
+    and     w22, w22, #0x7fffffff
+    add     x17, x17, x22
+    br      x17
+4:  mov     w16, #A32_EXIT_THUMB
 3:  str     w15, [x28, #A32_CTX_NEXT_PC]
     str     w16, [x28, #A32_CTX_EXIT_REASON]
     str     wzr, [x28, #A32_CTX_EXIT_ARG]

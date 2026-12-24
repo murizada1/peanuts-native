@@ -331,6 +331,8 @@ V3SAME.update({'sqadd': 0x0E200C00, 'uqadd': 0x2E200C00, 'sqsub': 0x0E202C00, 'u
                'smax': 0x0E206400, 'umax': 0x2E206400, 'smin': 0x0E206C00, 'umin': 0x2E206C00, 'pmul': 0x2E209C00,
                'sshl': 0x0E204400, 'ushl': 0x2E204400})
 V2MISC['cnt'] = 0x0E205800
+V3SAME.update({'fmaxnm': 0x0E20C400, 'fminnm': 0x0EA0C400})
+V2MISC.update({'frintn': 0x0E218800, 'frintm': 0x0E219800, 'frintp': 0x0EA18800, 'frintz': 0x0EA19800, 'frinta': 0x2E218800, 'frintx': 0x2E219800})
 SHIFT_IMM = {'shl': 0x0F005400, 'sshr': 0x0F000400, 'ushr': 0x2F000400, 'ssra': 0x0F001400, 'usra': 0x2F001400,
              'shrn': 0x0F008400, 'sqshrn': 0x0F009400, 'uqshrn': 0x2F009400, 'sqrshrn': 0x0F009C00, 'uqrshrn': 0x2F009C00,
              'sshll': 0x0F00A400, 'ushll': 0x2F00A400}
