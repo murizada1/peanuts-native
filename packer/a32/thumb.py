@@ -374,7 +374,9 @@ def translate_thumb(code, tables, host_pc, lookup, jump_stub):
                 fn = EMITTERS.get(insn.name) if insn else None
                 if fn is None: raise Unknown(f'no emitter for {word:#010x} at {a:#x}')
                 n = len(out.undefs)
-                fn(T(out, pc, word, insn))
+                f = T(out, pc, word, insn)
+                fn(f)
+                f.guest_fp()   # Thumb code keeps the NEON mode for one instruction only
                 if len(out.undefs) != n: raise Unknown(f'{word:#010x} at {a:#x} has no translation')
         elif ins.kind == 'orn':
             d, n, m, kind, amount = ins.arg

@@ -87,6 +87,7 @@ def set_nz(t, res, carry, sf=0):
 
 def pc_write(t):
     """w15 holds a new guest pc: an odd one enters Thumb (Exit.THUMB), an even one is looked up (Exit.LOOKUP), both by the jump stub when there is one"""
+    t.leaving()
     if t.out.jump_stub is not None: return t.emit(A.b(t.here, t.out.jump_stub))
     at = len(t.out.words)
     t.emit(A.nop())
