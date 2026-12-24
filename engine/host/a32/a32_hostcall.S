@@ -1,5 +1,5 @@
 // a32_hostcall(fn, x, v, stack, n, out) (a32_bridge.h): an AAPCS64 call of fn with x0..x7 = x[0..7], d0..d7 = v[0..7] and n 8-byte stack
-// arguments from stack[]; out[0] = x0, out[1] = d0 after it. ELF assembly (the Android host's), as a32_entry.S.
+// arguments from stack[], x8 = x[8] (where a struct over 16 bytes is returned); out[0] = x0, out[1] = d0, out[2] = x1 after it. ELF assembly (the Android host's), as a32_entry.S.
     .text
     .p2align 2
     .globl a32_hostcall
@@ -27,6 +27,7 @@ a32_hostcall:
     ldp d4, d5, [x2, #32]
     ldp d6, d7, [x2, #48]
     mov x9, x1
+    ldr x8, [x9, #64]
     ldp x0, x1, [x9]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
@@ -35,6 +36,7 @@ a32_hostcall:
     add sp, sp, x21
     str x0, [x20]
     str d0, [x20, #8]
+    str x1, [x20, #16]
     ldr x21, [sp, #32]
     ldp x19, x20, [sp, #16]
     ldp x29, x30, [sp], #48

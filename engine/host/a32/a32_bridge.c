@@ -319,7 +319,7 @@ void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks +
 /* ---- the plan ---- */
 static char from_host(char h) {
     switch (h) {
-    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': case 'A': case 'F': case 'S': case 'M': case 'E': return 'p'; case 'q': return 'n'; case 'r': return 'o';
+    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': case 'A': case 'B': case 'F': case 'S': case 'M': case 'E': return 'p'; case 'q': return 'n'; case 'r': return 'o';
     case 'f': return 'f'; case 'd': return 'd'; default: return '?';
     }
 }
@@ -328,8 +328,8 @@ static int fits(char g, char h) {   /* a guest kind the host's parameter can tak
     switch (g) {
     case 'w': case 'W': return strchr("wxzp", h) != NULL;
     case 'x': return strchr("wxz", h) != NULL;
-    case 'p': case 'n': case 'o': return strchr("pqQrAFSMEwxz", h) != NULL;
-    case 'c': return strchr("wxz", h) != NULL;
+    case 'p': case 'n': case 'o': return strchr("pqQrABFSMEwxz", h) != NULL;
+    case 'c': return strchr("wxzy", h) != NULL;
     case 'h': return strchr("wxzp", h) != NULL;
     case 'H': return strchr("pqQr", h) != NULL;
     case 'f': return h == 'f';
@@ -338,22 +338,38 @@ static int fits(char g, char h) {   /* a guest kind the host's parameter can tak
     }
 }
 
+/* whether the host's hn parameters read what the guest passes for a name with gn, its this before them (self) or not; in g then */
+static int takes(char *g, int gn, const char *h, int hn, int self) {
+    if (hn > gn + self) return 0;
+    for (int i = 0; i < hn; i++) if (!fits(i < self ? 'p' : g[i - self], h[i])) return 0;
+    if (self) { memmove(g + 1, g, (size_t)gn + 1); g[0] = 'p'; }
+    return 1;
+}
+/* a host function declared with this and seven 64-bit integers hands all its registers on to the game's own function (hle_fontll.c) */
+static int hands_on(const char *h) { return !strcmp(h, "pxxxxxxx"); }
+
 const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, const char *params, void *fn) {
     memset(b, 0, sizeof *b);
     b->fn = fn; b->ret = ret[0];
+    for (const char *s = ret + (ret[0] != 0); *s; s++) b->ret_size = (uint8_t)(10 * b->ret_size + (*s - '0'));
     int hn = (int)strlen(params);
     if (hn > A32_BRIDGE_MAX) return "more parameters than the bridge takes";
     if (strchr(params, '?') || strchr(params, '.')) return "a parameter the bridge cannot place (a struct by value, an unknown type, or ...)";
-    if (!strchr("vbwxXzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
+    if (!strchr("vbwxXYzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
     memcpy(b->host, params, (size_t)hn); b->n = hn;
     char g[A32_BRIDGE_MAX + 2];
     int gn = a32_guest_params(name32, g, (int)sizeof g);
     if (gn == -1) return "the 32-bit name is not one the bridge reads";
     if (gn == -2) { for (int i = 0; i < hn; i++) g[i] = from_host(params[i]); gn = hn; }
-    else if (gn == hn - 1 && params[0] == 'p') { memmove(g + 1, g, (size_t)gn + 1); g[0] = 'p'; gn++; }   /* a member function: this first */
-    else if (gn != hn) return "the 32-bit name has another number of parameters than the host function";
-    if (gn > 0 && g[gn - 1] == '.' && (params[hn - 1] == 'w' || params[hn - 1] == 'z')) g[gn - 1] = 'W';   /* a variadic function the host declares with its one argument (fcntl): the next word */
-    for (int i = 0; i < hn; i++) if (!fits(g[i], params[i])) return "a parameter of the 32-bit name the host function takes as another kind";
+    else if (hands_on(params)) { memcpy(g, "pwwwwwww", 9); gn = hn; }   /* the guest's words as they lie: r0 to r3, then the stack */
+    else {
+        if (gn > 0 && g[gn - 1] == '.' && gn == hn && (params[hn - 1] == 'w' || params[hn - 1] == 'z')) g[gn - 1] = 'W';   /* a variadic function the host declares with its one argument (fcntl): the next word */
+        int member = params[0] == 'p';   /* the name of a member function does not say so, nor count this */
+        if (hn > gn + member) return "the 32-bit name has fewer parameters than the host function";
+        if (gn == hn - 1 ? !takes(g, gn, params, hn, 1) : !takes(g, gn, params, hn, 0) && !(member && takes(g, gn, params, hn, 1)))
+            return "a parameter of the 32-bit name the host function takes as another kind";
+    }
+    if (gn == -2) for (int i = 0; i < hn; i++) if (!fits(g[i], params[i])) return "a parameter the bridge does not know for a C function";
     memcpy(b->guest, g, (size_t)hn); b->guest[hn] = 0;
     return NULL;
 }
@@ -393,16 +409,23 @@ static uint64_t gdouble(gargs *a) {
 }
 
 const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
-    uint64_t x[8] = {0}, v[8] = {0}, stk[A32_BRIDGE_MAX + 1], out[2];
+    uint64_t x[9] = {0}, v[8] = {0}, stk[2 * A32_BRIDGE_MAX + 1], out[3], big[32];   /* x[8]: x8 */
     uint64_t shadow[A32_BRIDGE_MAX]; uint32_t shadow_at[A32_BRIDGE_MAX]; char shadow_ptr[A32_BRIDGE_MAX];
     uint64_t apool[64]; uint32_t napool = 0, count = 0;   /* widened arrays ('A'), counted by the last host int before them */
     uint64_t spool[128]; uint8_t *sheap = NULL; size_t nspool = 0;   /* copied struct arrays (g_structs): here, a long one on the heap */
     int nx = 0, nv = 0, ns = 0, nsh = 0;
     gargs a = {c, 0, c->r[13], 0xFFFF, 0};
-    uint32_t ret_at = b->ret == 'X' ? gword(&a) : 0;   /* a struct over 4 bytes: the guest's address for it comes before the parameters */
+    uint32_t ret_at = b->ret == 'X' || (b->ret == 'Y' && b->ret_size > 4) ? gword(&a) : 0;   /* a struct over 4 bytes: the guest's address for it comes before the parameters */
+    if (b->ret == 'Y' && b->ret_size > 16) x[8] = (uint64_t)(uintptr_t)big;
     for (int i = 0; i < b->n; i++) {
         char g = b->guest[i], h = b->host[i];
         uint64_t val;
+        if (h == 'y') {   /* 16 bytes by value: four words of the guest's, two registers of the host's or two slots of its stack */
+            uint64_t w[4]; for (int k = 0; k < 4; k++) w[k] = gword(&a);
+            uint64_t *to = nx <= 6 ? &x[nx] : &stk[ns];
+            if (nx <= 6) nx += 2; else { nx = 8; ns += 2; }
+            to[0] = w[0] | w[1] << 32; to[1] = w[2] | w[3] << 32; continue;
+        }
         if (g == 'f') val = gsingle(&a);
         else if (g == 'd') val = gdouble(&a);
         else if (g == 'x' || (g == 'c' && h == 'x')) val = gdword(&a);
@@ -418,7 +441,8 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
                     val = (uint64_t)(uintptr_t)t;
                 }
             }
-            if (h == 'A' && w) {
+            if (h == 'B') { gargs next = a; count = gword(&next); }
+            if ((h == 'A' || h == 'B') && w) {
                 if (count > 64 - napool) return "an array of pointers longer than the bridge takes";
                 for (uint32_t k = 0; k < count; k++) apool[napool + k] = to_host(*(volatile uint32_t *)(uintptr_t)(w + 4 * k));
                 val = (uint64_t)(uintptr_t)&apool[napool]; napool += count;
@@ -466,6 +490,11 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     case 'w': case 'z': c->r[0] = (uint32_t)out[0]; break;
     case 'x': c->r[0] = (uint32_t)out[0]; c->r[1] = (uint32_t)(out[0] >> 32); break;
     case 'X': memcpy((void *)(uintptr_t)ret_at, out, 8); c->r[0] = ret_at; break;
+    case 'Y': {
+        uint64_t two[2] = {out[0], out[2]};
+        if (b->ret_size <= 4) { c->r[0] = (uint32_t)out[0]; break; }
+        memcpy((void *)(uintptr_t)ret_at, b->ret_size > 16 ? big : two, b->ret_size); c->r[0] = ret_at; break;
+    }
     case 'p': case 'q': case 'Q': case 'r':
         if (!to_guest(out[0], &c->r[0])) return "the host returned a pointer above 4 GB (no stand-in for it)";
         break;

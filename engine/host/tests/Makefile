@@ -32,6 +32,7 @@ run: $(B)/t_motion $(B)/t_hid $(B)/t_touch $(B)/t_gesture $(B)/t_sf $(B)/t_vorbi
 	$(B)/t_sa_align
 	$(B)/t_audren_work
 	$(B)/t_audren_layout
+	$(B)/t_a32_bridge
 	rm -rf $(B)/mii_standin && $(B)/t_mii_standin $(B)/mii_standin
 	$(B)/t_audren_hold
 	$(B)/t_audio_spsc
@@ -228,6 +229,12 @@ audren-work: $(B)/t_audren_work
 run: $(B)/t_mii_standin
 $(B)/t_mii_standin: t_mii_standin.c ../hle_mii.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(ASIF) -I.. $(GINC) -o $@ t_mii_standin.c
+# every function the host replaces has a plan in the 32-bit bridge (a32/a32_bridge.c), and the calls with rules of their own (no game profile, no device)
+run: $(B)/t_a32_bridge
+$(B)/a32_hostsigs.h: ../../../packer/a32/hostsigs.py $(wildcard ../*.c ../../gfx/*.c ../../gfx/nvn/*.c ../../peanuts/*.c) ../../gfx/nvn/nvn_protos.h ../../gfx/nvn/include/nvn.h ../../gfx/nvn/names.txt | $(B)
+	PYTHONPATH=../../../packer $(PYTHON) -m a32.hostsigs $@
+$(B)/t_a32_bridge: t_a32_bridge.c ../a32/a32_bridge.c ../a32/a32_bridge.h ../a32/a32_ctx.h $(B)/a32_hostsigs.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -I.. -I$(B) -o $@ t_a32_bridge.c ../a32/a32_bridge.c -lpthread
 run: $(B)/t_audren_layout
 $(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(ASIF) -I.. $(GINC) -o $@ t_audren_layout.c -lpthread -lm

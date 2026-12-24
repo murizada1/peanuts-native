@@ -17,18 +17,20 @@ int a32_guest_params(const char *name, char *out, int max);
 typedef struct {
     void *fn;                                   /* the host function */
     char ret;                                   /* its return kind (hostsigs.py) */
+    uint8_t ret_size;                           /* Y: the struct's bytes */
     int n;                                      /* parameters */
     char host[A32_BRIDGE_MAX + 1];              /* their host kinds (hostsigs.py) */
     char guest[A32_BRIDGE_MAX + 1];             /* their guest kinds (a32_guest_params; for a C name, from the host's) */
 } a32_bridge;
 
-/* the plan of a call of fn (host kinds ret and params) for the guest name name32 → NULL, or why it cannot be made (a parameter of an unknown kind, a
-   count that matches neither the guest's name nor it with this, a variadic function) */
+/* the plan of a call of fn (host kinds ret and params) for the guest name name32 → NULL, or why it cannot be made (a parameter of an unknown kind, more
+   parameters than the guest's name has with this, a variadic function). A host function that declares fewer leaves the rest unread, as it does for a
+   64-bit game */
 const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, const char *params, void *fn);
 /* the call with c's arguments; c->next_pc = the guest's return address (lr) → NULL, or why it stopped (a pointer above 4 GB the host returned or wrote) */
 const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c);
 
-/* the host call (a32_hostcall.S): x0..x7 from x, d0..d7 from v, n 8-byte stack slots from stack; out[0] = x0, out[1] = d0 */
+/* the host call (a32_hostcall.S): x0..x8 from x, d0..d7 from v, n 8-byte stack slots from stack; out[0] = x0, out[1] = d0, out[2] = x1 */
 /* stand-ins: host pointers above 4 GB (objects a 32-bit game only hands back) given to the guest as tokens in [lo, lo + size), an inaccessible
    range below 4 GB; a token the guest passes as a pointer becomes the host pointer again. Without it such a pointer is refused. 0 = done */
 int a32_proxy_init(uint32_t lo, uint32_t size);
