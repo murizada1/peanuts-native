@@ -160,6 +160,10 @@ public final class PackZipJvmTest {
         new File(src, "main.fixups.tsv").delete();
         e = error(() -> PackZip.stage(src, packs, ID));
         check(e != null && e.contains("it has no main.fixups.tsv"), "code without its layout refused (#2080): " + e);
+        write(new File(src, "main.a32code"), "translation"); write(new File(src, "main.a32table"), "table");   // a 32-bit game's pack has these in place of a layout
+        Pack a32 = PackZip.stage(src, packs, ID);
+        check(a32.unfinishedModule() == null && read(new File(a32.dir, "main.a32code")).equals("translation"), "a 32-bit game's pack is taken, with its translation");
+        SaveStore.deleteTree(a32.dir); new File(src, "main.a32code").delete(); new File(src, "main.a32table").delete();
         new File(src, "main.fixups.tsv").createNewFile();
         SaveStore.deleteTree(new File(src, "shaders"));
         e = error(() -> PackZip.stage(src, packs, ID));
