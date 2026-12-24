@@ -508,7 +508,9 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     dm_guest_low_keep = low_keep; dm_guest_low_alloc = guest_malloc; dm_guest_low_map = low_stack; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
     /* The largest that fits, up to the 2 GB a 32-bit game's heap region has on a console: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000
        + 0x3400000; Luigi's Mansion 2 HD all of it, and needs more than 1,664 MB for the clips of its guide) */
-    for (uint32_t heap = 0x80000000u; heap >= 0x18000000u; heap -= 0x2000000u)
+    uint32_t most = 0; ng = a32_mem_gaps(gap, 256);   /* to the last 2 MB: a game can need just a little more than a rounder number */
+    for (int i = 0; i < ng; i++) { uint64_t lo = ((uint64_t)gap[i].lo + 0x1FFFFF) & ~0x1FFFFFull; if (gap[i].hi > lo && gap[i].hi - lo > most) most = (uint32_t)(gap[i].hi - lo) & ~0x1FFFFFu; }
+    for (uint32_t heap = most < 0x80000000u ? most : 0x80000000u; heap >= 0x18000000u; heap -= 0x200000u)
         if (!a32_os_init(&g_os, &g_rt, heap, 0x8000000u, 0x4000000u)) return;
     die("a32: no room below 4 GB for the heap");
 }
