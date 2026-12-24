@@ -300,9 +300,10 @@ int main(void) {
     CHECK(!a32_bridge_call(&b, &c) && *(uint64_t *)(uintptr_t)(g + 0x400) == 0x200000015ull && c.r[0] == g + 0x400, "h3 as a struct: %#llx r0 %#x",
           (unsigned long long)*(uint64_t *)(uintptr_t)(g + 0x400), c.r[0]);
 
-    // refused at the plan: a struct the host takes by value, a count that matches neither way, a variadic host
+    // a host function that declares fewer parameters than the name has leaves the rest unread; refused at the plan: one that declares more, a struct the host takes by value, a variadic host
     CHECK(a32_bridge_plan(&b, "_ZN2nn2fs9CloseFileENS0_10FileHandleE", "v", "?", (void *)h2) != NULL, "a ? is refused");
-    CHECK(a32_bridge_plan(&b, "_Z1fjjj", "v", "w", (void *)h2) != NULL, "a count mismatch is refused");
+    CHECK(a32_bridge_plan(&b, "_Z1fjjj", "v", "w", (void *)h2) == NULL, "fewer parameters than the name has");
+    CHECK(a32_bridge_plan(&b, "_Z1fj", "v", "www", (void *)h2) != NULL, "more parameters than the name has are refused");
     CHECK(a32_bridge_plan(&b, "_Z1hPKcz", "w", "p.", (void *)h2) != NULL, "variadic is refused");
 
     printf(fails ? "FAIL %d\n" : "PASS\n", fails);
