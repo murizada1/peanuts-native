@@ -8,6 +8,7 @@ Building, testing and changing the app, its games and its kits. How a change get
 | [tables.md](tables.md) | The three large generated tables of a game kept out of the working tree: `scripts/tables.py get`, what stops and why, the sweep, the rollback |
 | [light-clone.md](light-clone.md) | A light clone: the sizes, the tables when a command needs them, a clone made before the tables left the tree |
 | [NEW-GAME.md](NEW-GAME.md) | A Switch 1 game with no profile yet: from the survey to a profile that builds and plays |
+| [32-bit-games.md](32-bit-games.md) | A 32-bit (AArch32) game: the shared translator, what it covers, reading its logs, adding what is missing |
 | [adding-a-game.md](adding-a-game.md) | What a supported game means, and its jobs: getting it running, its profile, its companion, shaders that come from no file |
 | [new-game-pr.md](new-game-pr.md) | What a new-game pull request brings: the profile, frame rates, the prewarm keys, Fast Prepare, the checks, device evidence |
 | [profile-rules.md](profile-rules.md) | The rules `pr_ready.py` holds a game profile to, the smoke route, the standard set on a phone, the kit notes of a change |

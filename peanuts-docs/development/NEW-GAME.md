@@ -60,7 +60,7 @@ python scripts/nup-extract.py "<work dir>/<Name>.nup" "<work dir>/dump"
 python scripts/build_ipa_from_nsp.py "<work dir>/dump" --survey-only
 ```
 
-Read `<work dir>/dump/<TITLE ID>_survey/survey.md`: modules and build IDs, SDK, engine, shader containers, `[RED]` lines. A 32-bit game stops here: the survey does not read one yet; on Android it runs through the translator in [packer/a32](../../packer/a32/README.md). Then compare it with a profile of the same engine or SDK: `grep` the notes in `games/*/README.md` for the engine name and the SDK.
+Read `<work dir>/dump/<TITLE ID>_survey/survey.md`: modules and build IDs, SDK, engine, shader containers, `[RED]` lines. A 32-bit game stops here: the survey does not read one yet; on Android it runs through the shared translator, and [32-bit-games.md](32-bit-games.md) is the way through. Then compare it with a profile of the same engine or SDK: `grep` the notes in `games/*/README.md` for the engine name and the SDK.
 
 **When the dump does not fit on the disk.** A dump is as large as the `.nup`, on top of it, and a `.nup` with an update can be much larger than the game's files (Diablo III: 17.9 GB of `.nsp` files, a 29.9 GiB `.nup`; the importer prints the total in its first progress lines, so stop it there if it will not fit). The survey reads little of the RomFS: each file's path, its size and its first 32 bytes, and the NRO files whole. `--heads` makes a folder with exactly that, a few MB plus the code modules:
 
