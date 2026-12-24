@@ -250,9 +250,12 @@ final class Pack {
         return null;
     }
 
-    /** The file module m lacks: its key, or its layout, without which the host stops at its start ("open <pack>/main.fixups.tsv", #2080); null when it has both. Its code read() asks for */
+    /**
+     * The file module m lacks: its key, or its layout, without which the host stops at its start ("open <pack>/main.fixups.tsv", #2080); null when it has both. Its code read() asks for.
+     * A 32-bit game's module has no layout: its translation and the table of it are what the host cannot start without
+     */
     String missingFile(String m) {
-        for (String f : new String[] {m + ".android.key", m + ".fixups.tsv"}) if (!new File(dir, f).isFile()) return f;
+        for (String x : a32(dir) ? new String[] {".android.key", ".a32code", ".a32table"} : new String[] {".android.key", ".fixups.tsv"}) if (!new File(dir, m + x).isFile()) return m + x;
         return null;
     }
 

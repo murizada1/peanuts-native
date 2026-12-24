@@ -72,6 +72,15 @@ public final class PackCheckJvmTest {
         Files.write(new File(dir, "pack.tsv").toPath(), (rows + "arch\ta32\n").getBytes(StandardCharsets.UTF_8));
         check(Pack.libraryProblem(dir, "0100F4C009322000") != null, "a 32-bit pack without a shader library is refused too");
         check(Pack.a32(dir), "Pack.a32 reads the arch row");
+        Files.write(new File(dir, "pack.tsv").toPath(), (rows + "arch\ta32\nname\tT\nversion\t0\nromfs\tromfs\n").getBytes(StandardCharsets.UTF_8));
+        for (String x : new String[] {"patched.bin", "a32code", "a32table", "android.key"}) Files.write(new File(dir, "main." + x).toPath(), new byte[] {1});
+        Pack p = Pack.read(dir);
+        check(p.unfinishedModule() == null, "a whole 32-bit pack has no main.fixups.tsv, and lacks nothing: " + p.missingFile("main"));
+        for (String x : new String[] {"a32table", "a32code", "android.key"}) {
+            check(new File(dir, "main." + x).delete(), "delete main." + x);
+            check(("main." + x).equals(p.missingFile("main")), "without main." + x + " it is unfinished: " + p.missingFile("main"));
+            Files.write(new File(dir, "main." + x).toPath(), new byte[] {1});
+        }
     }
 
     // ---- The verdict across launches ----

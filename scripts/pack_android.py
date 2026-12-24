@@ -927,7 +927,8 @@ def rewrite_a32(srcs, out, in_process=False):
     todo = {}
     for m, src in srcs.items():
         file = rewriter_src(src, out, m); key = a32_key(file); kf = out / f'{m}.android.key'
-        if (out / f'{m}.patched.bin').is_file() and kf.is_file() and kf.read_text().strip() == key: print(f'  {m}: unchanged, kept'); continue
+        whole = all((out / f'{m}.{x}').is_file() for x in ('patched.bin', 'a32code', 'a32table'))   # one gone: translated again, not kept (#2080)
+        if whole and kf.is_file() and kf.read_text().strip() == key: print(f'  {m}: unchanged, kept'); continue
         todo[m] = (file, key)
     for m in todo: (out / f'{m}.android.key').unlink(missing_ok=True)
     if not todo:
