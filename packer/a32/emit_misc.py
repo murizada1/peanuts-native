@@ -310,7 +310,7 @@ PARALLEL = {'Q': 'sq', 'UQ': 'uq', 'SH': 'sh', 'UH': 'uh'}
 @emitter(*(f'arm_{k}{op}{bits}' for k in PARALLEL for op in ('ADD', 'SUB') for bits in (8, 16)))
 def parallel(t):
     """per-byte or per-halfword saturating and halving adds and subtracts: the vector op on the two words. They set no flags (the GE
-    forms, SADD8 and friends, are not here); _qc_begin clears the host's QC before anything reads it"""
+    forms, SADD8 and friends: parallel_ge); _qc_begin clears the host's QC before anything reads it"""
     f, name = t.f, t.insn.name[4:]
     d, n, m = f['d'], f['n'], f['m']
     if not _no_pc(t, d, n, m): return
@@ -318,3 +318,147 @@ def parallel(t):
     kind, op = name[:-len(str(bits))][:-3], name[:-len(str(bits))][-3:].lower()
     t.emit(A.dup_gen(0, 2, 16, n), A.dup_gen(0, 2, 17, m), A.v3same(PARALLEL[kind] + op, 0, 0 if bits == 8 else 1, 16, 16, 17),
            A.fmov_ws(d, 16))
+
+
+def _swap_half(t, d, m): t.emit(A.ror_imm(d, m, 16))
+
+
+def _vector2(t, op, bits, n, m):
+    """v16 = op over the bytes or halfwords of w<n> and w<m>"""
+    t.emit(A.dup_gen(0, 2, 16, n), A.dup_gen(0, 2, 17, m), A.v3same(op, 0, 0 if bits == 8 else 1, 16, 16, 17))
+
+
+@emitter(*(f'arm_{k}{op}' for k in PARALLEL for op in ('ASX', 'SAX')))
+def parallel_exchange(t):
+    """ASX: the top halfwords n + m's bottom, the bottom ones n - m's top; SAX the other way round"""
+    f, name = t.f, t.insn.name[4:]
+    d, n, m = f['d'], f['n'], f['m']
+    if not _no_pc(t, d, n, m): return
+    kind = PARALLEL[name[:-3]]
+    top, bottom = ('add', 'sub') if name.endswith('ASX') else ('sub', 'add')
+    _swap_half(t, W15, m)
+    _vector2(t, kind + top, 16, n, W15)
+    t.emit(A.fmov_ws(W16, 16))
+    _vector2(t, kind + bottom, 16, n, W15)
+    t.emit(A.fmov_ws(W17, 16), A.bfm(W16, W17, 0, 15), A.mov_reg(d, W16))
+
+
+def _ge_from(t, halved, bits, on_set):
+    """GE = one bit a byte of the result: the top bit of w<halved>'s byte or halfword (the halving form of the operation keeps the exact result's sign or
+    carry there), or its opposite. Uses w16, w17"""
+    t.const(W17, 0x80808080 if bits == 8 else 0x80008000)
+    t.emit((A.and_reg if on_set else A.bic_reg)(W16, W17 if not on_set else halved, halved if not on_set else W17))
+    if bits == 16: t.emit(A.orr_reg(W16, W16, W16, 'lsr', 8))
+    t.emit(A.lsr_imm(W16, W16, 7))
+    t.const(W17, 0x10204080)   # bits 0, 8, 16, 24 to 28 to 31, with no carry between the partial products
+    t.emit(A.madd(W16, W16, W17, ZR), A.lsr_imm(W16, W16, 28), A.str_imm(W16, 28, C.GE))
+
+
+@emitter(*(f'arm_{s}{op}' for s in 'SU' for op in ('ADD8', 'ADD16', 'SUB8', 'SUB16', 'ASX', 'SAX')))
+def parallel_ge(t):
+    """the wrapping parallel adds and subtracts, which set GE: a signed result that is not negative, an unsigned add that carries, a subtract that does not borrow"""
+    f, name = t.f, t.insn.name[4:]
+    d, n, m = f['d'], f['n'], f['m']
+    if not _no_pc(t, d, n, m): return
+    signed, op = name[0] == 'S', name[1:]
+    half = 'sh' if signed else 'uh'
+    if op in ('ASX', 'SAX'):
+        top, bottom = ('add', 'sub') if op == 'ASX' else ('sub', 'add')
+        _swap_half(t, W15, m)
+        for reg, o in ((W22, top), (W23, bottom)):   # the two halving results, then the two wrapped ones
+            _vector2(t, half + o, 16, n, W15)
+            t.emit(A.fmov_ws(reg, 16))
+        if not signed: t.emit(A.eor_reg(*(W22, W22, ZR) if top == 'sub' else (W23, W23, ZR)))
+        for reg, o in ((W24, top), (W17, bottom)):
+            _vector2(t, o, 16, n, W15)
+            t.emit(A.fmov_ws(reg, 16))
+        t.emit(A.bfm(W24, W17, 0, 15), A.bfm(W22, W23, 0, 15))
+        if signed: on = False
+        else:   # the carry of the add and the borrow of the subtract have the same sign bit but opposite meanings: turn the subtract's half round
+            t.const(W17, 0x8000 if bottom == 'sub' else 0x80000000)
+            t.emit(A.eor_reg(W22, W22, W17))
+            on = True
+        t.emit(A.mov_reg(W15, W24))
+        _ge_from(t, W22, 16, on)
+        return t.emit(A.mov_reg(d, W15))
+    bits = 8 if op.endswith('8') else 16
+    o = op[:3].lower()
+    _vector2(t, half + o, bits, n, m)
+    t.emit(A.fmov_ws(W22, 16))
+    _vector2(t, o, bits, n, m)
+    t.emit(A.fmov_ws(W15, 16))
+    _ge_from(t, W22, bits, not signed and o == 'add')
+    t.emit(A.mov_reg(d, W15))
+
+
+@emitter('arm_SEL')
+def sel(t):
+    """each byte from n where its GE bit is set, else from m"""
+    d, n, m = t.f['d'], t.f['n'], t.f['m']
+    if not _no_pc(t, d, n, m): return
+    t.emit(A.ldr_imm(W16, 28, C.GE))
+    t.const(W17, 0x00204081)
+    t.emit(A.madd(W16, W16, W17, ZR))
+    t.const(W17, 0x01010101)
+    t.emit(A.and_reg(W16, W16, W17), A.lsl_imm(W17, W16, 8), A.sub_reg(W16, W17, W16),   # 0 or 1 a byte, times 255
+           A.and_reg(W17, n, W16), A.bic_reg(W16, m, W16), A.orr_reg(d, W16, W17))
+
+
+@emitter('arm_USAD8', 'arm_USADA8')
+def usad8(t):
+    f = t.f
+    d, n, m, a = f['d'], f['n'], f['m'], f.get('a')
+    if not _no_pc(t, d, n, m, *(() if a is None else (a,))): return
+    t.emit(A.fmov_sw(16, n), A.fmov_sw(17, m), A.v3same('uabd', 0, 0, 16, 16, 17), A.uaddlv8(16, 16), A.fmov_ws(W16, 16))
+    t.emit(A.mov_reg(d, W16) if a is None else A.add_reg(d, W16, a))
+
+
+@emitter('arm_SXTB16', 'arm_SXTAB16', 'arm_UXTAB16')
+def extend16(t):
+    """two bytes of m (rotated) widened to halfwords, added to n's halfwords in the A forms"""
+    f, name = t.f, t.insn.name[4:]
+    d, m, n = f['d'], f['m'], f.get('n')
+    if not _no_pc(t, d, m, *(() if n is None else (n,))): return
+    fn = A.sbfm if name[0] == 'S' else A.ubfm
+    src = m
+    if f['r']: t.emit(A.ror_imm(W15, m, 8 * f['r'])); src = W15
+    t.emit(fn(W16, src, 0, 7), fn(W17, src, 16, 23))
+    if n is not None: t.emit(A.add_reg(W16, W16, n), A.add_reg(W17, W17, n, 'lsr', 16))
+    t.emit(A.bfm(W16, W17, 16, 15), A.mov_reg(d, W16))
+
+
+@emitter('arm_SSAT16', 'arm_USAT16')
+def ssat16(t):
+    f, signed = t.f, t.insn.name == 'arm_SSAT16'
+    d, n, sat = f['d'], f['n'], f['v']
+    if not _no_pc(t, d, n): return
+    t.emit(A.mrs_nzcv(W24), A.sbfm(W16, n, 0, 15, sf=1))
+    _sat(t, W16, sat + 1 if signed else sat, signed)
+    t.emit(A.mov_reg(W17, W15), A.sbfm(W16, n, 16, 31, sf=1))
+    _sat(t, W16, sat + 1 if signed else sat, signed)
+    t.emit(A.bfm(W17, W15, 16, 15), A.mov_reg(d, W17), A.msr_nzcv(W24))
+
+
+@emitter('arm_SMUAD', 'arm_SMUSD', 'arm_SMLAD', 'arm_SMLSD', 'arm_SMLALD', 'arm_SMLSLD')
+def dual_mul(t):
+    """n's halfwords times m's (exchanged by M), the two products added or subtracted, plus a word or a doubleword. Q: the 32-bit sum does not fit"""
+    f, name = t.f, t.insn.name[4:]
+    d, n, m, a = f['d'], f['n'], f['m'], f.get('a')
+    if not _no_pc(t, d, n, m, *(() if a is None else (a,))): return
+    long, minus = name in ('SMLALD', 'SMLSLD'), name in ('SMUSD', 'SMLSD', 'SMLSLD')
+    if long and d == a: return t.undef()
+    _half(t, W16, n, 0); _half(t, W17, m, f['M'])
+    if long: _acc64(t, W22, d, a)
+    elif a is not None: t.emit(A.sbfm(W22, a, 0, 31, sf=1))
+    t.emit(A.smaddl(W15, W16, W17, ZR if a is None else W22))
+    _half(t, W16, n, 1); _half(t, W17, m, 1 - f['M'])
+    t.emit((A.smsubl if minus else A.smaddl)(W15, W16, W17, W15))
+    if long: return t.emit(A.mov_reg(a, W15), A.ubfm(d, W15, 32, 63, sf=1))
+    t.emit(A.sbfm(W22, W15, 0, 31, sf=1), A.eor_reg(W22, W22, W15, sf=1), A.ubfm(W22, W22, 63, 63, sf=1))   # bit 63 of the difference: it did not fit
+    _q_or(t, W22)
+    t.emit(A.mov_reg(d, W15))
+
+
+@emitter('arm_SETEND')
+def setend(t):
+    if t.f['e']: t.undef()   # little-endian, which it always is here; big-endian data is not translated

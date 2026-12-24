@@ -372,3 +372,21 @@ SHIFT_IMM.update({'sri': 0x2F004400, 'sli': 0x2F005400, 'sqshlu': 0x2F006400, 'r
 
 
 def fmov_ws(d, n): return 0x1E260000 | reg(n) << 5 | reg(d)   # w<d> = s<n>
+
+
+V3SAME.update({'fabd': 0x2EA0D400, 'sqrshl': 0x0E205C00, 'uqrshl': 0x2E205C00})
+V3DIFF.update({'addhn': 0x0E204000, 'raddhn': 0x2E204000, 'subhn': 0x0E206000, 'rsubhn': 0x2E206000, 'sqdmull': 0x0E20D000, 'sqdmlal': 0x0E209000,
+               'sqdmlsl': 0x0E20B000})
+V2MISC.update({'fcvtn': 0x0E216800, 'fcvtl': 0x0E217800, 'fcvtns': 0x0E21A800, 'fcvtnu': 0x2E21A800, 'fcvtps': 0x0EA1A800, 'fcvtpu': 0x2EA1A800,
+               'fcvtms': 0x0E21B800, 'fcvtmu': 0x2E21B800, 'fcvtas': 0x0E21C800, 'fcvtau': 0x2E21C800})
+
+
+def fmov_sw(d, n): return 0x1E270000 | reg(n) << 5 | reg(d)   # s<d> = w<n>, the rest of v<d> zero
+def uaddlv8(d, n): return 0x2E303800 | reg(n) << 5 | reg(d)   # h<d> = the sum of v<n>'s 8 low bytes
+def fcvt_half(to_half, ft, d, n): return ((0x1E23C000 | ft << 22) if to_half else (0x1EE24000 | ft << 15)) | reg(n) << 5 | reg(d)   # h<d> = s|d<n>, or s|d<d> = h<n>
+
+
+def fixed(to_fixed, signed, ft, d, n, fbits):
+    """fcvtz[su] w<d>, s|d<n>, #fbits or [su]cvtf s|d<d>, w<n>, #fbits (1 to 32)"""
+    if not 1 <= fbits <= 32: raise ValueError(f'fraction bits {fbits}')
+    return (0x1E180000 if to_fixed else 0x1E020000) | ft << 22 | (0 if signed else 1) << 16 | (64 - fbits) << 10 | reg(n) << 5 | reg(d)

@@ -133,7 +133,7 @@ def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub
         entries[pc] = 4 * len(out.words)
         if out.std: inside.append(pc)
         fn = EMITTERS.get(insn.name) if insn else None
-        c = t.f.get('c', 14) if insn and word >> 28 != 0xF else 14
+        c = word >> 28 if insn and word >> 28 != 0xF else 14   # not the field: some patterns (LDRT and its like) leave the condition's bits open
         skip = None
         if fn and c != 14:
             skip = len(out.words)

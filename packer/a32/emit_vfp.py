@@ -239,3 +239,44 @@ def vldm(t):
     else: t.emit(A.mov_reg(W16, n))       # IA
     _transfer(t, name.startswith('vfp_VLDM'), z, first, count)
     if w: t.emit(A.sub_imm(n, n, imm) if p else A.add_imm(n, n, imm))
+
+
+@emitter('vfp_VCVTB', 'vfp_VCVTT')
+def cvt_half(t):
+    """half precision in the bottom (B) or top (T) half of a single register; writing one leaves the other half alone"""
+    f, z = t.f, t.f['z']
+    top = 2 if t.insn.name == 'vfp_VCVTT' else 0
+    if f['o']:
+        fload(t, z, V1, rn(z, f['m'], f['M']))
+        t.emit(A.fcvt_half(True, z, V0, V1), A.fmov_ws(W16, V0), A.strh_imm(W16, 28, off(0, S(f['d'], f['D'])) + top))
+    else:
+        t.emit(A.ldrh_imm(W16, 28, off(0, S(f['m'], f['M'])) + top), A.fmov_sw(V1, W16), A.fcvt_half(False, z, V0, V1))
+        fstore(t, z, V0, rn(z, f['d'], f['D']))
+
+
+@emitter('vfp_VCVT_from_fixed', 'vfp_VCVT_to_fixed')
+def cvt_fixed(t):
+    """fixed point (16 or 32 bits, any number of fraction bits) in the register itself. To fixed rounds toward zero; from fixed rounds to nearest whatever FPSCR says"""
+    f, z, signed = t.f, t.f['z'], not t.f['U']
+    d, size = rn(z, f['d'], f['D']), 32 if f['x'] else 16
+    fbits = size - (f['v'] << 1 | f['i'])
+    if fbits < 0: return t.undef()
+    ext = A.sbfm if signed else A.ubfm
+    if t.insn.name == 'vfp_VCVT_from_fixed':
+        t.emit(A.ldr_imm(W16, 28, off(z, d)))
+        if size == 16: t.emit(ext(W16, W16, 0, 15))
+        nearest = size == 32 and not z   # 32 bits do not fit a single's 24: the only inexact one
+        if nearest: t.emit(A.mrs_fpcr(W24), A.bfm(W24, ZR, 10, 1), A.msr_fpcr(W24))   # RMode (bits 23:22) = nearest
+        t.emit(A.fixed(False, signed, z, V0, W16, fbits) if fbits else A.cvtf(signed, z, V0, W16))
+        if nearest: t.emit(A.ldr_imm(W24, 28, C.FPSCR), A.and_fp_mode(W24, W24), A.msr_fpcr(W24))
+        return fstore(t, z, V0, d)
+    fload(t, z, V1, d)
+    t.emit(A.fixed(True, signed, z, W16, V1, fbits) if fbits else A.fcvtz(signed, z, W16, V1))
+    if size == 16:   # saturated to 32 bits so far
+        t.emit(A.mrs_nzcv(W24))
+        t.const(W17, 0x7FFF if signed else 0xFFFF)
+        t.emit(A.subs_reg(ZR, W16, W17), A.csel(W16, W17, W16, 'gt' if signed else 'hi'))
+        if signed: t.emit(A.movn(W17, 0x7FFF), A.subs_reg(ZR, W16, W17), A.csel(W16, W17, W16, 'lt'))
+        t.emit(A.msr_nzcv(W24))
+    if z: t.emit(A.sbfm(W16, W16, 0, 31, sf=1) if signed else A.mov_reg(W16, W16))   # to the register's own size
+    gstore(t, z, W16, d)

@@ -284,7 +284,7 @@ def vld_all_lanes(t):
 FLOAT3 = {'asimd_VADD_float': 'fadd', 'asimd_VSUB_float': 'fsub', 'asimd_VMUL_float': 'fmul', 'asimd_VMIN_float': 'fmin',
           'asimd_VMAX_float': 'fmax', 'asimd_VPADD_float': 'faddp', 'asimd_VRSQRTS': 'frsqrts', 'asimd_VRECPS': 'frecps',
           'asimd_VCEQ_reg_float': 'fcmeq', 'asimd_VCGE_reg_float': 'fcmge', 'asimd_VCGT_reg_float': 'fcmgt',
-          'v8_VMAXNM': 'fmaxnm', 'v8_VMINNM': 'fminnm'}
+          'v8_VMAXNM': 'fmaxnm', 'v8_VMINNM': 'fminnm', 'asimd_VABD_float': 'fabd'}
 
 
 @emitter(*FLOAT3, 'asimd_VMLA_float', 'asimd_VMLS_float')
@@ -572,8 +572,9 @@ def long_mul(t):
     d, n, m, z = dreg(f, 'd', 'D'), dreg(f, 'n', 'N'), dreg(f, 'm', 'M'), f['z']
     if d & 1 or z == 3: return t.undef()
     if name == 'asimd_VMULL' and f['P']:
-        if z or f['U']: return t.undef()   # VMULL.P64 (crypto) is not translated
+        if z == 1 or f['U']: return t.undef()
         op = 'pmull'
+        if z == 2: z = 3   # VMULL.P64, the crypto extension's: A64's .1q form
     elif name == 'asimd_VMULL': op = 'umull' if f['U'] else 'smull'
     else: op = ('u' if f['U'] else 's') + ('mlsl' if f['o'] else 'mlal')
     vload(t, 0, V1, n); vload(t, 0, V2, m)
@@ -625,7 +626,7 @@ def int3_more(t):
 # --- the rest of the three-same, long and two-register families
 
 SIGNED3 = {'asimd_VHADD': 'hadd', 'asimd_VRHADD': 'rhadd', 'asimd_VHSUB': 'hsub', 'asimd_VABD': 'abd', 'asimd_VABA': 'aba',
-           'asimd_VRSHL': 'rshl', 'asimd_VQSHL_reg': 'qshl', 'asimd_VPMAX_int': None}
+           'asimd_VRSHL': 'rshl', 'asimd_VQSHL_reg': 'qshl', 'asimd_VQRSHL': 'qrshl', 'asimd_VPMAX_int': None}
 
 
 @emitter(*SIGNED3)
@@ -635,15 +636,15 @@ def signed3(t):
     d, n, m = rr
     f, name = t.f, t.insn.name
     Q, z = f['Q'], f['z']
-    by_reg, pairwise = name in ('asimd_VRSHL', 'asimd_VQSHL_reg'), name == 'asimd_VPMAX_int'
+    by_reg, pairwise, sat = name in ('asimd_VRSHL', 'asimd_VQSHL_reg', 'asimd_VQRSHL'), name == 'asimd_VPMAX_int', name in ('asimd_VQSHL_reg', 'asimd_VQRSHL')
     if (z == 3 and not by_reg) or (pairwise and Q): return t.undef()
     op = ('u' if f['U'] else 's') + (('minp' if f['o'] else 'maxp') if pairwise else SIGNED3[name])
     if by_reg: n, m = m, n   # Vd = Vm shifted by Vn's elements
     vload(t, Q, V1, n); vload(t, Q, V2, m)
     if name == 'asimd_VABA': vload(t, Q, V0, d)
-    if name == 'asimd_VQSHL_reg': _qc_begin(t)
+    if sat: _qc_begin(t)
     t.emit(A.v3same(op, 1 if z == 3 else Q, z, V0, V1, V2))
-    if name == 'asimd_VQSHL_reg': _qc_end(t)
+    if sat: _qc_end(t)
     vstore(t, Q, V0, d)
 
 
@@ -805,3 +806,56 @@ def vcvt_fixed(t):
     t.standard_fp()
     t.emit(A.shift_imm('fcvtz' + su if f['o'] else su + 'cvtf', f['Q'], f['i'], V0, V1))   # both encode 64 - fraction bits
     vstore(t, f['Q'], V0, d)
+
+
+@emitter('asimd_VADDHN', 'asimd_VSUBHN')
+def narrow_high(t):
+    """the high half of each sum or difference of two Q registers, rounded with U (VRADDHN, VRSUBHN)"""
+    f = t.f
+    d, n, m = dreg(f, 'd', 'D'), dreg(f, 'n', 'N'), dreg(f, 'm', 'M')
+    if f['z'] == 3 or (n | m) & 1: return t.undef()
+    vload(t, 1, V1, n); vload(t, 1, V2, m)
+    t.emit(A.v3diff(('r' if f['U'] else '') + ('addhn' if t.insn.name == 'asimd_VADDHN' else 'subhn'), 0, f['z'], V0, V1, V2))
+    vstore(t, 0, V0, d)
+
+
+@emitter('asimd_VQDMULL', 'asimd_VQDMLAL', 'asimd_VQDMULL_scalar', 'asimd_VQDMLAL_scalar')
+def doubling_long(t):
+    f, name = t.f, t.insn.name
+    d, n, z = dreg(f, 'd', 'D'), dreg(f, 'n', 'N'), f['z']
+    if z not in (1, 2) or d & 1: return t.undef()
+    mla = 'VQDMLAL' in name
+    vload(t, 0, V1, n)
+    if name.endswith('_scalar'): _scalar(t, z)
+    else: vload(t, 0, V2, dreg(f, 'm', 'M'))
+    if mla: vload(t, 1, V0, d)
+    _qc_begin(t)
+    t.emit(A.v3diff(('sqdmlsl' if f['o'] else 'sqdmlal') if mla else 'sqdmull', 0, z, V0, V1, V2))
+    _qc_end(t)
+    vstore(t, 1, V0, d)
+
+
+@emitter(*(f'v8_VCVT{x}' for x in 'ANPM'))
+def vcvt_rounded(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    Q = t.f['Q']
+    if t.f['z'] != 2: return t.undef()   # half precision (not ARMv8.0)
+    vload(t, Q, V1, m)
+    t.standard_fp()
+    t.emit(A.v2misc(f'fcvt{t.insn.name[-1].lower()}{"u" if t.f["o"] else "s"}', Q, 0, V0, V1))
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VCVT_half')
+def vcvt_half(t):
+    """four halves to or from four singles. The one NEON operation that reads FPSCR.AHP, which the mode the others share leaves clear"""
+    f = t.f
+    d, m, widen = dreg(f, 'd', 'D'), dreg(f, 'm', 'M'), f['o']
+    if f['z'] != 1 or (d if widen else m) & 1: return t.undef()
+    vload(t, 1 - widen, V1, m)
+    t.guest_fp()
+    t.emit(A.ldr_imm(W16, 28, C.FPSCR), A.ubfx(W16, W16, 26, 1), A.lsl_imm(W16, W16, 26), A.movz(W17, 0x0300, 16), A.orr_reg(W16, W16, W17), A.msr_fpcr(W16),
+           A.v2misc('fcvtl' if widen else 'fcvtn', 0, 0, V0, V1), A.ldr_imm(W16, 28, C.FPSCR), A.and_fp_mode(W16, W16), A.msr_fpcr(W16))
+    vstore(t, widen, V0, d)
