@@ -1,5 +1,8 @@
 // The MiiModel stand-in (hle_mii.c dm_mii_standin): the textures a head draws without looking whether they are there. New Super Mario Bros. U Deluxe (SDK 4.4.0, 32-bit) registers the
 // cap's, the nose line's and the glasses' texture of every Mii it shows: an entry of size 0 makes no texture, and the game asked NVN for the flags of NULL
+#include "../hle.h"
+#undef HLE_FORCE_BIG
+#define HLE_FORCE_BIG HLE_FORCE   // without its ARM64 entry, which a PC cannot assemble
 #include "../hle_mii.c"
 #include <assert.h>
 uint64_t dm_entropy64(void) { return 1; }
