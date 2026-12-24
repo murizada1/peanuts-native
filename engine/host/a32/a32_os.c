@@ -4,6 +4,9 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#undef R_OK   /* access()'s */
+#include <time.h>
 #include "a32_os.h"
 #include "a32_svcabi.h"
 
@@ -78,6 +81,11 @@ static int get_info(a32_os *os, uint32_t id, uint64_t *v) {
     }
 }
 
+/* Horizon's pages are 4 KB; a phone's may be 16 KB (Android 15 allows it). A range that is not whole pages of the phone's is opened up to their edges and copied:
+   what lies beside it in the region is no one's, or another range already open */
+static uint32_t page_now;   /* that size, once asked for */
+static uint32_t page_mask(void) { if (!page_now) page_now = (uint32_t)sysconf(_SC_PAGESIZE); return page_now - 1; }
+
 static int memory_svc(a32_os *os, a32_ctx *c, uint32_t num) {
     uint32_t *r = c->r;
     switch (num) {
@@ -97,6 +105,14 @@ static int memory_svc(a32_os *os, a32_ctx *c, uint32_t num) {
         if (!size || (dst | src | size) & 0xFFF) { r[0] = R_INVALID_SIZE; return 1; }
         if (dst - os->stack_lo >= os->stack_size || size > os->stack_lo + os->stack_size - dst) { r[0] = R_INVALID_ADDRESS; return 1; }
         if (os->mapped_n == sizeof os->mapped / sizeof *os->mapped) { r[0] = R_OUT_OF_MEMORY; return 1; }
+        uint32_t pg = page_mask();
+        if ((dst | src | size) & pg) {
+            uint32_t lo = dst & ~pg, hi = (dst + size + pg) & ~pg;
+            if (mprotect((void *)(uintptr_t)lo, hi - lo, PROT_READ | PROT_WRITE)) { r[0] = R_OUT_OF_MEMORY; return 1; }
+            memcpy((void *)(uintptr_t)dst, (void *)(uintptr_t)src, size);
+            os->mapped[os->mapped_n].dst = dst; os->mapped[os->mapped_n].src = src; os->mapped[os->mapped_n].size = size; os->mapped_n++;
+            r[0] = R_OK; return 1;
+        }
         void *p = mremap((void *)(uintptr_t)src, size, size, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, (void *)(uintptr_t)dst);
         if (p != (void *)(uintptr_t)dst) {   /* no DONTUNMAP, or a source of several mappings (heap that was a stack before): copied into fresh memory. A failed mremap has unmapped dst already */
             if (mmap((void *)(uintptr_t)dst, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) { r[0] = R_OUT_OF_MEMORY; return 1; }
@@ -110,9 +126,10 @@ static int memory_svc(a32_os *os, a32_ctx *c, uint32_t num) {
         uint32_t dst = r[0], src = r[1], size = r[2];
         for (uint32_t i = 0; i < os->mapped_n; i++) {
             if (os->mapped[i].dst != dst || os->mapped[i].src != src || os->mapped[i].size != size) continue;
-            mprotect((void *)(uintptr_t)src, size, PROT_READ | PROT_WRITE);
+            int whole = !((dst | src | size) & page_mask());   /* else the pages are shared with their neighbours: they stay open */
+            if (whole) mprotect((void *)(uintptr_t)src, size, PROT_READ | PROT_WRITE);
             memcpy((void *)(uintptr_t)src, (void *)(uintptr_t)dst, size);
-            mmap((void *)(uintptr_t)dst, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+            if (whole) mmap((void *)(uintptr_t)dst, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
             os->mapped[i] = os->mapped[--os->mapped_n];
             r[0] = R_OK; return 1;
         }
@@ -174,6 +191,9 @@ static int svc_inner(a32_os *os, a32_ctx *c, uint32_t num) {
     return 1;
 }
 
+#ifndef __aarch64__
+static uint64_t ticks(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 19200000u + (uint64_t)t.tv_nsec * 12 / 625; }   /* a PC, for its tests */
+#else
 static uint64_t ticks(void) {   /* Horizon's 19.2 MHz system tick from the host's counter */
     uint64_t v, f;
     __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
@@ -181,6 +201,7 @@ static uint64_t ticks(void) {   /* Horizon's 19.2 MHz system tick from the host'
     if (!f || f == 19200000) return v;
     return (uint64_t)((unsigned __int128)v * 19200000u / f);
 }
+#endif
 
 int a32_os_undef(a32_os *os, a32_ctx *c, uint32_t word) {
     (void)os;
