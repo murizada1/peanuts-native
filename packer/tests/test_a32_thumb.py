@@ -49,6 +49,9 @@ class Decode(unittest.TestCase):
                            ((0x7808,), 0xE5D10000),            # ldrb r0, [r1]
                            ((0xB510,), 0xE92D4010),            # push {r4, lr}
                            ((0xF44F, 0x7080), 0xE3A00C01),     # mov.w r0, #0x100
+                           ((0xF3EF, 0x8200), 0xE10F2000),     # mrs r2, apsr
+                           ((0xEE1D, 0x2F70), 0xEE1D2F70),     # mrc p15, 0, r2, c13, c0, 3 (the thread register)
+                           ((0xFB51, 0xF213), 0xE752F331),     # smmulr r2, r1, r3: no load into pc
                            ((0xEB01, 0x0082), 0xE0810102)):    # add.w r0, r1, r2, lsl #2
             with self.subTest(hex(half[0])):
                 ins = self.walk(*half, 0x4770)[0][0]
@@ -61,7 +64,7 @@ class Decode(unittest.TestCase):
         self.assertEqual([code[a].arg[0][0] for a in (4, 6)], [0xE3A00001, 0xE3A00002])   # mov, not movs; translate_thumb puts the condition
 
     def test_unknown_forms_raise(self):
-        for half in ((0xDE00,), (0xE850, 0x0F00)):   # udf; ldrex
+        for half in ((0xF3C0, 0x8F00), (0xE9F2, 0x2304)):   # bxj; ldrd r2, r3, [r2, #16]! (its base is loaded)
             with self.subTest(hex(half[0])), self.assertRaises(thumb.Unknown): self.walk(*half, 0x4770)
 
 
@@ -79,11 +82,42 @@ class Module(unittest.TestCase):
                    if (w := struct.unpack_from('<I', tr.code, at)[0]) >> 26 == 5}
         self.assertIn(e & 0x7FFFFFFF, targets)   # the call is a direct branch
 
-    def test_a_form_it_does_not_know_leaves_the_code_out(self):   # t: udf
-        tr = module([blx(fx.CODE, self.T), BX_LR] + pair(0xE850, 0x0F00, 0x4770))
+    def test_a_form_it_does_not_know_leaves_the_code_out(self):   # t: bxj
+        tr = module([blx(fx.CODE, self.T), BX_LR] + pair(0xF3C0, 0x8F00, 0x4770))
         self.assertEqual((tr.report.tentries, tr.report.thumb), (set(), {self.T | 1}))
         self.assertEqual([a for a, _ in tr.report.tnotes], [self.T | 1])
         self.assertFalse(entry(tr, self.T) >> 31)
+
+    def test_a_function_only_an_address_names(self):   # f: ldr r0, =t | 1; bx lr. No blx: the address in the literal is odd
+        code = [0xE59F0004, 0xE08F0000, BX_LR, 0] + pair(0x1888, 0x4770)   # ldr r0, [pc, #4]; add r0, pc, r0; bx lr; the literal
+        t = fx.CODE + 16
+        code[3] = t + 1 - (fx.CODE + 4 + 8)
+        tr = module(code)
+        self.assertEqual((tr.report.tentries, tr.report.tnotes), ({t}, []))
+        self.assertEqual(entry(tr, t) >> 31, 1)
+
+    def test_one_bad_function_does_not_take_the_others_along(self):
+        t, u = fx.CODE + 12, fx.CODE + 16
+        tr = module([blx(fx.CODE, t), blx(fx.CODE + 4, u), BX_LR] + pair(0xF3C0, 0x8F00) + pair(0x1888, 0x4770))
+        self.assertEqual((tr.report.tentries, tr.report.thumb), ({u}, {t | 1}))
+        self.assertFalse(entry(tr, t) >> 31)
+        self.assertTrue(entry(tr, u) >> 31)
+
+    def test_two_returns_in_one_word_go_through_a_stub(self):   # t: push {r4, lr}; blx r1 at +2 and +4... : returns at +4 and +6, one word
+        tr = module([blx(fx.CODE, self.T), BX_LR] + pair(0xB510, 0x4788, 0x4790, 0xBD10))
+        self.assertEqual(tr.report.tnotes, [])
+        e = entry(tr, self.T + 4)
+        self.assertEqual(e >> 31, 1)
+        w = struct.unpack_from('<3I', tr.code, e & 0x7FFFFFFF)
+        self.assertEqual(w[0], 0x3700000F | 2 << 5 | 1 << 19)   # tbnz w15, #1, .+8
+        self.assertTrue(all(x >> 26 == 5 for x in w[1:]) and w[1] != w[2])
+
+    def test_an_odd_address_in_a32_code_is_no_thumb_function(self):   # f is A32; a literal holds an odd address inside it
+        code = [0xE59F0008, 0xE08F0000, 0xE0800001, BX_LR, 0]
+        code[4] = fx.CODE + 9 - (fx.CODE + 4 + 8)
+        tr = module(code)
+        for a in range(fx.CODE, fx.CODE + 16, 4): self.assertTrue(entry(tr, a) and not entry(tr, a) >> 31, hex(a))
+        self.assertEqual(tr.report.tentries, set())
 
     def test_a_module_without_thumb_has_no_such_entry(self):
         tr = module([0xE3A00005, BX_LR])
