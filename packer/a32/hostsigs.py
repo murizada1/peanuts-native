@@ -7,11 +7,14 @@ A declaration is HLE_FORCE(_BIG)?("<64-bit name>", "<why>", <return type>, <C na
   p  a pointer                               q  a pointer to a z (size_t *): the host writes 8 bytes
   Q  a pointer to an x (uint64_t *)          r  a pointer to a pointer (void **): the host writes 8 bytes
   A  an array of pointers the function reads (T * const *), counted by the nearest int before it: widened to 8-byte pointers
+  B  the same, counted by the parameter right after it
   S  an array of NVNshaderData ({buffer address, control pointer}) the function reads, counted the same way: its control pointers widened
   E  an array for nvnProgramSetShadersExt: a 32-bit game's are plain NVNshaderData, the host's shader_data_ext adds an extension word (0)
   M  an array of NVNmappingRequest ({physical pool, offsets, size, storage class}), counted the same way: its pool pointers widened
   F  a function pointer (a parameter): a guest function the host may call, given as a thunk
   X  (a return) an 8-byte struct the host declares as a 64-bit integer (STRUCT_RETURNS): a 32-bit guest has it written to memory
+  Y<n>  (a return) a struct of n bytes (STRUCTS): in x0 and x1, or at x8 when over 16; a 32-bit guest has it written to memory
+  y  a 16-byte struct by value (STRUCTS): four words of the guest's, two of the host's registers
   b  (a return) bool or uint8_t: zero-extended from its low byte
   .  the ... of a variadic function          ?  anything else (a struct by value, an unknown type name): the bridge refuses it
 A name declared twice (#if branches) with other kinds gets '?' for its return and parameters.
@@ -52,6 +55,9 @@ STRUCT_RETURNS = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings12LanguageC
                   '_ZN2nn4time23StandardUserSystemClock3nowEv', '_ZN2nn4time48CalculateStandardUserSystemClockDifferenceByUserERKNS0_13ClockSnapshotES3_',
                   '_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderProcessingTimeEPKNS0_34HardwareOpusMultiStreamDecoderTypeE',
                   '_ZN2nn6applet23GetAppletResourceUserIdEv', '_ZNK2nn2ec19ShopServiceAccessor13AsyncResponse12GetErrorCodeEv'}
+# the host's structs passed or returned by value: as a parameter, as a return (their bytes). A 32-bit game's have the same layout: none holds a pointer or a size_t
+STRUCTS = {'NVNseparateTextureHandle': ('x', 'X'), 'NVNseparateSamplerHandle': ('x', 'X'), 'cv_sync': ('y', 'Y16'), 'cv_pref': ('?', 'Y24'), 'os_format': ('?', 'Y12'),
+           'os_stats': ('?', 'Y24'), 'chat_uid_t': ('y', 'Y16')}
 NARROW = {'bool', '_Bool', 'uint8_t', 'unsigned char', 'char'}   # returned zero-extended to a word in a 32-bit guest: 'b'
 
 
@@ -83,7 +89,7 @@ def kind(param, ret=False, pointers=None, aliases=None):
     if b in Z: return 'z'
     if b == 'float': return 'f'
     if b == 'double': return 'd'
-    return '?'
+    return STRUCTS[b][ret] if b in STRUCTS else '?'
 
 
 ARRAY = re.compile(r'\*\s*const\s*\*\s*\w*\s*$')   # T * const * [name]: an array of pointers the function reads
@@ -95,7 +101,7 @@ def _arrays(params, kinds):
     """'A' for each array of pointers (T * const *) after an int that counts it: the bridge widens it to 8-byte pointers"""
     ks = list(kinds)
     for i, p in enumerate(params):
-        if ks[i] == 'r' and ARRAY.search(' '.join(p.split())) and 'w' in ks[:i]: ks[i] = 'A'
+        if ks[i] == 'r' and ARRAY.search(' '.join(p.split())): ks[i] = 'A' if 'w' in ks[:i] else 'B' if ks[i + 1:i + 2] == ['w'] else 'r'
         m = STRUCT_ARRAY.search(' '.join(p.split()))
         if ks[i] == 'p' and m and 'w' in ks[:i]: ks[i] = STRUCT_ARRAYS[m.group(1)]
     return ''.join(ks)
@@ -134,8 +140,8 @@ def _macros(src):
     return out
 
 
-def scan(dirs):
-    """every HLE_FORCE declaration of the .c files of dirs → sorted [(name, return kind, parameter kinds)]"""
+def scan(dirs, aliases=None):
+    """every HLE_FORCE declaration of the .c files of dirs → sorted [(name, return kind, parameter kinds)]; aliases: kind's"""
     seen, pointers, srcs = {}, {}, []
     for d in dirs:
         for f in sorted(Path(d).glob('*.[ch]')):
@@ -150,8 +156,8 @@ def scan(dirs):
                 depth += {'(': 1, ')': -1}.get(src[j], 0); j += 1
             parts = _split(COMMENT.sub(' ', src[i:j - 1]))
             if len(parts) < 3: continue
-            ret, params = kind(parts[0], ret=True, pointers=pointers), parts[2:]
-            ps = '' if params == ['void'] or params == [''] else _arrays(params, ''.join(kind(p, pointers=pointers) for p in params))
+            ret, params = kind(parts[0], ret=True, pointers=pointers, aliases=aliases), parts[2:]
+            ps = '' if params == ['void'] or params == [''] else _arrays(params, ''.join(kind(p, pointers=pointers, aliases=aliases) for p in params))
             name = ''.join(re.findall(r'"([^"]*)"', m.group(1)))   # "a" "b": one string
             if ret == 'x' and name in STRUCT_RETURNS: ret = 'X'
             if name in seen and seen[name] != (ret, ps): seen[name] = ('?', '?')
@@ -239,7 +245,7 @@ def c_header(sigs, nvn=()):
 def main(argv):
     if len(argv) < 2: sys.exit(__doc__)
     root = Path(__file__).resolve().parents[2]
-    text = c_header(scan(argv[2:] or [root / d for d in HOST_DIRS]),   # no folders given: HOST_DIRS of this repository
+    text = c_header(scan(argv[2:] or [root / d for d in HOST_DIRS], _nvn_types((root / NVN_HEADER).read_text())[0]),   # no folders given: HOST_DIRS of this repository
                     nvn_sigs(root))
     out = Path(argv[1])
     if not out.is_file() or out.read_text() != text: out.write_text(text)
