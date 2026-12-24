@@ -15,12 +15,10 @@ HLE_FORCE("_ZN2nn2oe15SetCpuBoostModeENS0_12CpuBoostModeE", "CPU boost mode; the
 HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display version (by the main build ID)", void, h_oe_DispVer, char *v) {
     const char *ver = "1.0.0";
 #ifdef DM_RUNTIME_PROFILE   // the generic host reads the profile's own table instead of a static const initialized from the macro
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-        for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcmp(g_mod[i].build_id, g_profile.display_versions[j].build)) ver = g_profile.display_versions[j].ver;
+    for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcmp(dm_main_build(), g_profile.display_versions[j].build)) ver = g_profile.display_versions[j].ver;
 #else
     static const struct { const char *build, *ver; } k[] = {DM_GAME_DISPLAY_VERSIONS};
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-        for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(g_mod[i].build_id, k[j].build)) ver = k[j].ver;
+    for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(dm_main_build(), k[j].build)) ver = k[j].ver;
 #endif
     memset(v, 0, 16); strlcpy(v, ver, 16);
 }

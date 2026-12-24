@@ -66,6 +66,12 @@ int main(int argc, char **argv) {
     low = low_at = mmap((void *)0x30000000, 8 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (low == MAP_FAILED) { printf("no memory below 4 GB here: nothing more to check\n"); return fails != 0; }
     dm_guest_ptr4 = 1; dm_guest_low_keep = keep; dm_guest_code = code;
+    static const struct { const char *build, *ver; } vers[] = {DM_GAME_DISPLAY_VERSIONS}; char ver[16];   // its modules are not in g_mod: dm_guest_build names its main
+    for (unsigned i = 0; i < sizeof vers / sizeof *vers; i++) {
+        const char *want = vers[i].ver; for (unsigned k = i; k < sizeof vers / sizeof *vers; k++) if (!strcmp(vers[k].build, vers[i].build)) want = vers[k].ver;   // two versions of one main: the later row
+        dm_guest_build = vers[i].build; h_oe_DispVer(ver); CHECK(!strcmp(ver, want), "display version %s, not %s", ver, want);
+    }
+    dm_guest_build = "0"; h_oe_DispVer(ver); CHECK(!strcmp(ver, "1.0.0"), "an unknown build's display version %s", ver);
     uint8_t *a = dm_for_guest(&slot, own, 32); CHECK(reach(a) && a[0] == 7 && dm_for_guest(&slot, own, 32) == a, "one copy it can reach, kept");
     void *ev = h_time_NcEvent(NULL); CHECK(reach(ev) && bound == ev && h_time_NcEvent(NULL) == ev, "an event it waits on: %p", ev);
 
