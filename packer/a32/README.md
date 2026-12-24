@@ -10,7 +10,9 @@ and Capstone on a PC and skip without them.
   upstream commit is in the file's header. Not edited by hand.
 - `decode.py`: the decoder, with dynarmic's matching order.
 
-Thumb code is not translated: a Thumb entry is reported as an error naming its address.
+- `thumb.py`: Thumb-2 functions, entered by `blx <imm>` or through any odd address the module holds (a symbol, a relocation, a literal). Each instruction becomes
+  the A32 one that does the same. A function with a form it does not know stays out alone; calling it stops the game with its address in the log, and
+  `<name>.a32.log` lists it with the form (`thumb_left_out`).
 
 ## Decoder coverage
 
@@ -47,7 +49,7 @@ read-only data and data at their module offsets. bss follows the image in memory
 `<name>.a32.log`: tab-separated lines with these keys:
 - `coverage`: translated text words over all text words.
 - `undef` / `undef_form`: reached words with no emitter, by form. Each becomes an `Exit.UNDEF` at run time.
-- `thumb`: odd targets found. They are not translated.
+- `thumb`: odd targets found that are not translated; `thumb_translated`, `thumb_left_out`: the functions that are, and those that are not with why.
 - `unbounded_table_jumps`: table jumps whose bound was not found. Their cases are translated with the other words the walk
   did not reach (`module.leftovers`).
 - `undecoded_stops`: walks that met a word no pattern takes.

@@ -10,7 +10,7 @@ from .decode import decode_any
 from .discover import discover_report, Report
 from .nso32 import read_module32
 from .translate import translate_block, LATER
-from .thumb import THUMB_ENTRY, Unknown, translate_thumb
+from .thumb import THUMB_ENTRY, translate_thumb
 
 A32_FORMAT = 2
 # The code blob starts with the veneer every exit branches to: ldr x16, #8; br x16; .quad <host exit stub>. The loader
@@ -63,15 +63,28 @@ def leftovers(img, lo, size, reached):
     return out
 
 
+def _words(tcode, addrs): return {a + k & ~3 for a in addrs for k in range(0, tcode[a].size, 2)}
+
+
+def _only_thumb(rep):
+    """the report without the Thumb functions whose words the A32 walk went through as well: an odd address that is no Thumb code. The exception table names a
+    Thumb function without bit 0, so the A32 walk starts in a real one too, but soon stops: a few words are no sign"""
+    out = {e for e, (addrs, _) in rep.troots.items() if len((w := _words(rep.tcode, addrs)) & rep.reached) * 8 > len(w)}
+    if not out: return rep
+    keep = {e: r for e, r in rep.troots.items() if e not in out}
+    addrs, jumps = set().union(*(a for a, _ in keep.values())), set().union(*(j for _, j in keep.values()))
+    return rep._replace(tcode={a: i for a, i in rep.tcode.items() if a in addrs}, ttables={a: v for a, v in rep.ttables.items() if a in jumps}, tentries=set(keep),
+                        troots=keep, thumb=rep.thumb | {e | 1 for e in out}, tnotes=rep.tnotes + [(e | 1, 'its words are A32 code') for e in sorted(out)])
+
+
 def translate_module(img, segments, mod=None, progress=None) -> Translation:
     progress = progress or (lambda phase, done=0, total=1: None)
     mod = mod or read_module32(img)
     lo, size = segments[0]
     progress('discover')
     rep = discover_report(mod, img, (lo, size))
-    twords = {a + k & ~3 for a, i in rep.tcode.items() for k in range(0, i.size, 2)}   # the words Thumb code is in: not A32
-    # the exception table names a Thumb function without bit 0, so the A32 walk starts there too and soon stops: the call is what says Thumb
-    if len(both := twords & rep.reached) * 8 > len(twords): raise Unknown(f'{len(both)} words walked both as A32 and as Thumb, from {min(both):#x}')
+    rep = _only_thumb(rep)
+    twords = _words(rep.tcode, rep.tcode)   # the words Thumb code is in: not A32
     reached = (rep.reached | leftovers(img, lo, size, rep.reached)) - twords
     table = [0] * (size // 4)
     code = bytearray(VENEER_CODE)
@@ -93,14 +106,13 @@ def translate_module(img, segments, mod=None, progress=None) -> Translation:
     thumb_at = {}
     if rep.tcode:
         base = len(code)
-        blk = translate_thumb(rep.tcode, rep.ttables, base, lookup, JUMP)
+        blk = translate_thumb(rep.tcode, rep.ttables, base, lookup, JUMP, rep.tentries)
         thumb_at = {a: base + off for a, off in blk.entries.items()}
         relocs += [base + r for r in blk.relocs]
         far += [(base + at, t) for at, t in blk.far]
         code += blk.code
         for a in blk.lookups | set(rep.tentries):   # what a guest register can hold: the runtime finds it by its word
-            if table[(a - lo) // 4]: raise Unknown(f'two Thumb addresses in one word at {a:#x}')
-            table[(a - lo) // 4] = thumb_at[a] | THUMB_ENTRY
+            table[(a - lo) // 4] = (base + blk.pairs[a & ~3] if a & ~3 in blk.pairs else thumb_at[a]) | THUMB_ENTRY
     progress('link')
     for at, t in far:
         struct.pack_into('<I', code, at, A.b(at, thumb_at[t & ~1] if t & 1 else table[(t - lo) // 4]))

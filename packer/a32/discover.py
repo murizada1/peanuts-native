@@ -25,8 +25,9 @@ class Report(NamedTuple):
     seeds: int
     tcode: dict = {}    # Thumb code reached by blx <imm>: address -> thumb.Ins
     ttables: dict = {}  # its table jumps: address -> targets by index
-    tentries: set = frozenset()   # the functions blx <imm> enters (bit 0 clear)
+    tentries: set = frozenset()   # the Thumb functions walked: those blx <imm> enters, and every odd address the module itself holds (bit 0 clear)
     tnotes: list = []   # (entry, why) for Thumb code left out
+    troots: dict = {}   # Thumb function -> (its instructions' addresses, its table jumps), to leave one out (module.py)
 
 
 def _u32(img, at): return struct.unpack_from('<I', img, at)[0]
@@ -190,15 +191,18 @@ def discover_report(mod, img, text) -> Report:
         if v & 1: thumb.add(v)
         elif v & 3 == 0 and v not in reached: work.append(v)
 
-    calls, tried, tcode, ttables, tentries, tnotes = set(), set(), {}, {}, set(), []   # calls: what blx <imm> in walked code enters
+    tried, tcode, ttables, tentries, tnotes, troots = set(), {}, {}, set(), [], {}
 
     def thumb_code():
-        """walks the Thumb functions newly called; the A32 code they call joins the work"""
-        for v in sorted(calls - tried):
+        """walks the Thumb functions newly found, by a call or as an address a symbol, a relocation or the code holds; the A32 code they call joins the
+        work. One with a form the translator does not know stays out alone"""
+        for v in sorted(thumb - tried):
             tried.add(v)
-            try: code, arm, tables = thumb2.walk(img, lo, hi, [v & ~1])
-            except thumb2.Unknown as e: tnotes.append((v, str(e))); continue
-            tcode.update(code); ttables.update(tables); tentries.add(v & ~1); thumb.discard(v)
+            try:
+                code, arm, tables = thumb2.walk(img, lo, hi, [v & ~1])
+                thumb2.translate_thumb(code, tables, 0, lambda g: thumb2.LATER, 16)
+            except (thumb2.Unknown, ValueError) as e: tnotes.append((v, str(e))); continue
+            tcode.update(code); ttables.update(tables); tentries.add(v & ~1); troots[v & ~1] = (frozenset(code), frozenset(tables))
             for a in arm: target(a)
         return bool(work)
 
@@ -225,7 +229,6 @@ def discover_report(mod, img, text) -> Report:
             elif name == 'arm_BLX_imm':
                 v = (pc + 8 + _sext(f['v'] << 2 | f['h'] << 1, 26)) | 1
                 target(v)
-                if lo <= v < hi: calls.add(v)
             elif name == 'arm_UDF':
                 falls = False
             elif name.startswith('arm_') and name != 'arm_BLX_reg' and (
@@ -256,7 +259,7 @@ def discover_report(mod, img, text) -> Report:
                             if base + 4 * i + 4 <= hi: target((base + _sext(_u32(img, base + 4 * i), 32)) & 0xFFFFFFFF)
             if not falls: break
             pc += 4
-    return Report(reached, thumb - {a | 1 for a in tentries}, unbounded, undecoded, len(s), tcode, ttables, tentries, tnotes)
+    return Report(reached, thumb - {a | 1 for a in tentries}, unbounded, undecoded, len(s), tcode, ttables, tentries, tnotes, troots)
 
 
 def discover(mod, img, text) -> set:
