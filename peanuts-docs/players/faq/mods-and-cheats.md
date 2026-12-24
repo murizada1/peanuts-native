@@ -37,8 +37,7 @@ makes the mod one with code, which needs a [build with mods](#what-is-a-build-wi
 
 What the app refuses, with the reason, installing nothing:
 
-- A mod whose code is made for a 32-bit version of the game. The app plays only the games' 64-bit versions, so that code cannot
-  run here.
+- A mod that brings its own code for a 32-bit version of the game. The app cannot run a mod's own 32-bit code yet.
 - A mod for another game: the message names the title ID it is for.
 - A mod whose patches are for another version of this game: the message names the build they are for and your game's build. Use
   the mod made for your game and version.

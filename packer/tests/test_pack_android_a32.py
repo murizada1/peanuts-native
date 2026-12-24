@@ -93,6 +93,22 @@ class A32Pack(unittest.TestCase):
             self.assertIn('sdk (sdk.a32table missing)', str(e.exception))
             self.phone(d, '--code-only', '--in-process'); self.phone(d, '--keep-code', '--in-process')   # made again, not kept for its key alone
 
+    def test_a_mods_patch_is_in_the_translation(self):   # exefs_patches of a 32-bit game: onto the module before it is translated, and in a pack the launcher starts
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); exe = d / 'game/base/exefs'; exe.mkdir(parents=True); (d / 'game/base/romfs').mkdir(); (d / 'game/base/romfs/x').write_bytes(b'x')
+            for m in ('main', 'sdk'): (exe / m).write_bytes(synthetic_module())
+            meta = bytearray(fx.npdm(0x04)); struct.pack_into('<II', meta, 0x70, len(meta), 0x40); aci = bytearray(0x40); aci[:4] = b'ACI0'; struct.pack_into('<Q', aci, 0x10, 0x0100000000001000)
+            (exe / 'main.npdm').write_bytes(meta + aci)
+            raw = bytearray(synthetic_module()); raw[0x40:0x50] = bytes(range(1, 17)); (exe / 'main').write_bytes(raw)   # a build ID, which names the patch
+            self.phone(d, '--code-only', '--in-process'); plain = (d / 'pack/main.a32code').read_bytes(); key = (d / 'pack/main.android.key').read_text()
+            build = bytes(raw[0x40:0x60]).hex(); (d / 'mod').mkdir()
+            (d / f'mod/{build.upper()}.ips').write_bytes(b'PATCH' + (0x100 + fx.CODE).to_bytes(3, 'big') + b'\0\4' + struct.pack('<I', 0xE3A00009) + b'EOF')   # mov r0, #9
+            self.phone(d, '--code-only', '--in-process', '--mod-patches', f'main={d / "mod"}'); self.phone(d, '--keep-code', '--in-process', '--mod-patches', f'main={d / "mod"}')
+            self.assertNotEqual((d / 'pack/main.android.key').read_text(), key)
+            code = (d / 'pack/main.a32code').read_bytes(); self.assertNotEqual(code, plain)
+            words = lambda b: {struct.unpack_from('<I', b, i)[0] & ~31 for i in range(0, len(b) - 3, 4)}   # movz w<r0>, #n is 0x52800000 | n << 5, the register aside
+            self.assertIn(0x52800000 | 7 << 5, words(plain)); self.assertIn(0x52800000 | 9 << 5, words(code)); self.assertNotIn(0x52800000 | 7 << 5, words(code))
+
     def test_the_pack_step_makes_a_shader_library_for_a_32_bit_game(self):   # its NVN shaders are the same as a 64-bit game's
         src = inspect.getsource(pack_android.main)
         self.assertIn('shaders = None if guest_vk or a.no_shaders else pack_shaders(', src)

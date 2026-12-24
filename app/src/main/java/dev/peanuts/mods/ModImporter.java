@@ -104,8 +104,8 @@ public final class ModImporter {
             // a port's install picked as it lies, with its record (another build folder's, a copy): taken with the record, so its mod kit updates it (PortInstall.carried)
             PortInstall.Receipt carried = port == null ? PortInstall.carried(layout.root, titleId) : null;
             if (port == null && layout.exefs != null && npdm32(new File(layout.exefs, "main.npdm")))
-                return Result.fail("This mod's code is made for a 32-bit version of the game (its exefs/main.npdm says so). This app plays only the game's 64-bit "
-                        + "versions, so that code cannot run here. Not installed.");
+                return Result.fail("This mod's code is made for a 32-bit version of the game (its exefs/main.npdm says so). This app cannot run a mod's own "
+                        + "32-bit code yet. Not installed.");
             String wrongBuild = port != null ? null : buildIdProblem(layout, gameBuilds);
             if (wrongBuild != null) return Result.fail(wrongBuild);
             // The Yuzu/Eden "load" layout's wrapper folder name is the mod's real name (that is how those tools organize mods); it wins over whatever
