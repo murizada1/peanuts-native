@@ -43,6 +43,9 @@ public class CaptureWaitTest {
     static Ctx c = new Ctx();
     static final class Prepare { static final String RETRY_SHARE = "RETRY"; interface Progress { void on(int pct, String detail); } }
     static String captureKeys(Ctx c, String id) { return ""; }
+    static final class RuntimeShaderMap {
+        CAPTURE_TIME
+    }
     static final class ShaderCapture {
         static Intent intent(Ctx c, String t, File g, File p, File d, File s, String k) { return new Intent(); }
         static void failure(File d, String why) throws IOException { Files.write(error(d).toPath(), why.getBytes(StandardCharsets.UTF_8)); }
@@ -85,9 +88,10 @@ class ShaderCaptureWait(unittest.TestCase):
         words = cut(sc, '    private static final String NOT_READY', '    static File error(File dir)') + '    static File error(File dir) { return new File(dir, "capture-error.txt"); }\n'
         captured = cut(rs, '    static File captureDir(File work)', '    /**\n     * Captures the game')
         capture = cut(rs, '    boolean capture(String titleId', '    /** Points the packer')
+        time = cut((BUILD / 'RuntimeShaderMap.java').read_text(encoding='utf-8'), '    private static final java.util.regex.Pattern KEY_STEP', '    // shaders still missing after Build')
         with tempfile.TemporaryDirectory(prefix='capture-wait-') as td:
             path = Path(td) / 'CaptureWaitTest.java'
-            path.write_text(HARNESS.replace('WORDS', words).replace('CAPTURED', captured).replace('CAPTURE\n', capture + '\n'), encoding='utf-8')
+            path.write_text(HARNESS.replace('WORDS', words).replace('CAPTURE_TIME\n', time + '\n').replace('CAPTURED', captured).replace('CAPTURE\n', capture + '\n'), encoding='utf-8')
             subprocess.run(['javac', '-encoding', 'UTF-8', str(path)], check=True)
             r = subprocess.run(['java', f'-Djava.io.tmpdir={td}', '-Dfile.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', td, 'CaptureWaitTest'], capture_output=True, text=True, encoding='utf-8')
             self.assertEqual(r.returncode, 0, r.stderr)
