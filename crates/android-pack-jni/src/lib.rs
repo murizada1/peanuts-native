@@ -33,7 +33,7 @@ pub const EPOCH_CURRENT: u32 = 4;
 /// What this app can do that a `.pnk` kit may ask for in its `[abi] needs`. A kit that names a feature missing here waits for a
 /// newer app, whatever this build's version is called. A change that kits rely on adds its name with the change itself
 /// (peanuts-docs/development/pnk-kits.md, "What a kit needs of the app"); a name is never removed or given another meaning.
-pub const FEATURES: &[&str] = &["kit.options", "kit.recommend"];
+pub const FEATURES: &[&str] = &["arch.a32", "kit.options", "kit.recommend"];
 
 fn app_support() -> AppSupport<'static> {
     AppSupport::new(EPOCH_FLOOR, EPOCH_CURRENT, FEATURES)
