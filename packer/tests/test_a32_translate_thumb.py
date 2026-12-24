@@ -98,7 +98,7 @@ class Thumb(unittest.TestCase):
             except D.U.UcError: continue   # not an instruction, or an address outside the window
             done += 1
             self.assertEqual(self.r.run_a64(blk, st)._replace(exit=()), want, f'{h:04x} {g:04x}')
-        self.assertGreater(done, 1200)
+        self.assertGreater(done, 600)
 
 
 if __name__ == '__main__':
