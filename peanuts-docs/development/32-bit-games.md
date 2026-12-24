@@ -87,6 +87,8 @@ The last `a32:` lines name the reason and the place as `module+offset`.
 
 `DM_A32_WHERE=5` logs every 5 seconds where each of the game's threads is.
 
+`[RED] audren: no DeviceSink ... the game will have no sound` near the start is no verdict on a 32-bit game's sound: its first lists can come before the sink does.
+
 ## Adding to the shared part
 
 A 64-bit game must run exactly as before. Everything for a 32-bit game is behind `dm_guest_ptr4` or a hook that stays empty.
@@ -99,6 +101,9 @@ A 64-bit game must run exactly as before. Everything for a 32-bit game is behind
   The game's own `sdk` has the layout: the function the host replaces is still in it, and its stores show each field's place.
 - **Reading an offset off the SDK's code.** `guest_sym` gives something to call, not the code. `dm_guest_code` gives the code, which is ARM code.
 - **Calling the game's own function.** `guest_sym` gives a function that takes up to eight words and returns one. There is no place for floats or 64-bit integers yet.
+- **What the translation and the runtime agree on** (a register, a table entry, a file's header): raise `A32_FORMAT` in `module.py` and `FORMAT` in `a32_rt.c` and `a32_load.c` together. An app
+  still starts a game an earlier one built, and only that number stops one that no longer fits.
+- **A step of the app that looks at a module's files.** A 32-bit module has `<module>.a32code` and `<module>.a32table`, and no `<module>.fixups.tsv`.
 - **An instruction.** One emitter in `packer/a32/emit_*.py` and a case in `packer/tests/test_a32_translate_*.py`, which compares it with Unicorn on random states. A pattern the
   tables lack goes into `decode.py`, not into `arm_table.py`.
 
