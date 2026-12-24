@@ -476,11 +476,12 @@ def mod_nros(paths):
 
 # #2080: the files every rewritten module has and the host cannot start without (engine/host/loader.c read_layout stops at a missing <m>.fixups.tsv), its key last
 MODULE_FILES = ('patched.bin', 'fixups.tsv', 'android.key')
+MODULE_FILES_A32 = ('patched.bin', 'a32code', 'a32table', 'android.key')   # a 32-bit game's module (rewrite_a32): its translation and the table of it, no layout
 
 
-def missing_files(out, m):
+def missing_files(out, m, a32=False):
     """The MODULE_FILES module m lacks in out, by name; [] when its rewrite is whole. A module kept for its code and key alone came out of every rebuild without its layout"""
-    return [f'{m}.{x}' for x in MODULE_FILES if not (Path(out) / f'{m}.{x}').is_file()]
+    return [f'{m}.{x}' for x in (MODULE_FILES_A32 if a32 else MODULE_FILES) if not (Path(out) / f'{m}.{x}').is_file()]
 
 
 def unfinished_nros(out):   # the pack's NROs whose rewrite did not finish: '<name> (<files> missing)'
@@ -927,8 +928,7 @@ def rewrite_a32(srcs, out, in_process=False):
     todo = {}
     for m, src in srcs.items():
         file = rewriter_src(src, out, m); key = a32_key(file); kf = out / f'{m}.android.key'
-        whole = all((out / f'{m}.{x}').is_file() for x in ('patched.bin', 'a32code', 'a32table'))   # one gone: translated again, not kept (#2080)
-        if whole and kf.is_file() and kf.read_text().strip() == key: print(f'  {m}: unchanged, kept'); continue
+        if not missing_files(out, m, True) and kf.read_text().strip() == key: print(f'  {m}: unchanged, kept'); continue
         todo[m] = (file, key)
     for m in todo: (out / f'{m}.android.key').unlink(missing_ok=True)
     if not todo:
@@ -1646,7 +1646,7 @@ def main():
         if a.keep_code:
             stage('checking the converted code')  # build text in the player's words (0.1.8)
             # each module needs its rewritten code and, written last by the rewrite, its key: a module without the key is a rewrite that did not finish (or one from before keys)
-            gaps = [f'{m} ({" and ".join(missing_files(out, m))} missing)' for m in mods if missing_files(out, m)]
+            gaps = [f'{m} ({" and ".join(missing_files(out, m, a32))} missing)' for m in mods if missing_files(out, m, a32)]
             gaps += unfinished_nros(out)
             if gaps: raise Error(f'--keep-code: the rewrite step has not finished for {", ".join(gaps)} in {out}: run the rewrite step again')
             print('  modules kept as they are (--keep-code)')

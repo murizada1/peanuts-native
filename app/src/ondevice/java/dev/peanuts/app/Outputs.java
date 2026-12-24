@@ -74,9 +74,12 @@ final class Outputs {
 
     /** The rewrite step's outputs in the pack folder, per module: its rewritten code, its layout (the host stops without it, #2080) and its key, which pack_android.py writes last */
     static final String CODE = ".patched.bin", CODE_LAYOUT = ".fixups.tsv", CODE_KEY = ".android.key";
+    /** A 32-bit game's module has its translation and the table of it in place of a layout (pack_android.py rewrite_a32) */
+    static final String CODE_A32 = ".a32code", TABLE_A32 = ".a32table";
 
     private static boolean whole(File pack, String m) {
-        return new File(pack, m + CODE).isFile() && new File(pack, m + CODE_LAYOUT).isFile() && new File(pack, m + CODE_KEY).isFile();
+        boolean starts = new File(pack, m + CODE_LAYOUT).isFile() || new File(pack, m + CODE_A32).isFile() && new File(pack, m + TABLE_A32).isFile();
+        return new File(pack, m + CODE).isFile() && starts && new File(pack, m + CODE_KEY).isFile();
     }
 
     /** The modules whose rewrite finished in the pack folder (each with its code, layout and key), sorted; empty when none */

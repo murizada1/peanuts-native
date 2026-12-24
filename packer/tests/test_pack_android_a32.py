@@ -1,5 +1,7 @@
 """pack_android.py's 32-bit branch: a 32-bit game's modules go through the a32 translator, not patch_nso.py."""
+import contextlib
 import inspect
+import io
 import os
 import shutil
 import struct
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts'))
@@ -64,6 +67,31 @@ class A32Pack(unittest.TestCase):
             d = Path(d); src = d / 'x.nro'; src.write_bytes(b'NRO0'); out = d / 'pack'; out.mkdir()
             with self.assertRaises(pack_android.Error): pack_android.rewrite_a32({'x.nro': src}, out, in_process=True)
 
+
+    def phone(self, d, *args):   # pack_android.py as the phone's Prepare runs it (PackService: the rewrite step --code-only, the pack step --keep-code)
+        argv = ['pack_android.py', str(d / 'game'), '--out', str(d / 'pack'), '--no-shaders', *args]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android.game, 'load', return_value=self.profile(d)), contextlib.redirect_stdout(io.StringIO()): pack_android.main()
+
+    def profile(self, d):
+        (d / 'profile').mkdir(exist_ok=True); tsv = d / 'profile/game.tsv'
+        if not tsv.is_file(): tsv.write_text('id\t0100000000001000\nname\tA 32-bit game\nmodules\tmain sdk\n', encoding='utf-8')
+        return pack_android.game.Game(d / 'profile')
+
+    def test_the_phones_two_steps_make_a_whole_pack(self):   # the pack step asked every module for a 64-bit module's layout and stopped each 32-bit game's Prepare at its end
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); exe = d / 'game/base/exefs'; exe.mkdir(parents=True); (d / 'game/base/romfs').mkdir(); (d / 'game/base/romfs/x').write_bytes(b'x')
+            for m in ('main', 'sdk'): (exe / m).write_bytes(synthetic_module())
+            meta = bytearray(fx.npdm(0x04)); struct.pack_into('<II', meta, 0x70, len(meta), 0x40); aci = bytearray(0x40); aci[:4] = b'ACI0'; struct.pack_into('<Q', aci, 0x10, 0x0100000000001000)
+            (exe / 'main.npdm').write_bytes(meta + aci)
+            self.phone(d, '--code-only', '--in-process'); self.assertFalse((d / 'pack/pack.tsv').exists())
+            self.phone(d, '--keep-code', '--in-process')
+            rows = (d / 'pack/pack.tsv').read_text(encoding='utf-8').splitlines()
+            self.assertIn('arch\ta32', rows); self.assertIn('modules\tmain sdk', rows)
+            for m in ('main', 'sdk'): self.assertEqual(pack_android.missing_files(d / 'pack', m, True), [])
+            (d / 'pack/sdk.a32table').unlink()
+            with self.assertRaises(SystemExit) as e: self.phone(d, '--keep-code', '--in-process')
+            self.assertIn('sdk (sdk.a32table missing)', str(e.exception))
+            self.phone(d, '--code-only', '--in-process'); self.phone(d, '--keep-code', '--in-process')   # made again, not kept for its key alone
 
     def test_the_pack_step_makes_a_shader_library_for_a_32_bit_game(self):   # its NVN shaders are the same as a 64-bit game's
         src = inspect.getsource(pack_android.main)

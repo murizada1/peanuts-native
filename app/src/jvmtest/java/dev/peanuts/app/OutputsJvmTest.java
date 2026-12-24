@@ -68,6 +68,11 @@ public final class OutputsJvmTest {
         rewrite(pack, "sdk");
         new File(pack, "main" + Outputs.CODE_LAYOUT).delete();
         check(!Outputs.codeComplete(pack, mods) && Outputs.codeModules(pack).equals(java.util.Collections.singletonList("sdk")), "nor one without its layout, which the host cannot start without (#2080)");
+        write(new File(pack, "main" + Outputs.CODE_A32), "");
+        check(!Outputs.codeComplete(pack, mods), "a 32-bit game's translation without its table is not complete");
+        write(new File(pack, "main" + Outputs.TABLE_A32), "");
+        check(Outputs.codeComplete(pack, mods) && Outputs.codeModules(pack).equals(mods), "a 32-bit game's module has its translation and table in place of a layout");
+        new File(pack, "main" + Outputs.CODE_A32).delete(); new File(pack, "main" + Outputs.TABLE_A32).delete();
         write(new File(lib, "v-abc/dmsh_vk.lib"), "lib");
         check(Outputs.libraryComplete(lib, "abc") && !Outputs.libraryComplete(lib, "def"), "libraryComplete looks for this chain's library");
 
