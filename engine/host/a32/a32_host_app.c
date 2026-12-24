@@ -90,20 +90,43 @@ static void where_start(void) {
     if (!pthread_create(&t, NULL, where_watch, (void *)(uintptr_t)s)) pthread_detach(t);
 }
 
+/* What a 64-bit game's SVC gate leaves for whoever looks at a stopped thread (hle_thread.c): x0 to x30, then at 96 to 99 nzcv, fpsr, fpcr and the guest's sp.
+   Behind it the thread's own registers, which guest_context reads */
+typedef struct { uint64_t regs[100]; const a32_ctx *c; } svc_frame;
+static __thread a32_ctx *t_svc;   /* the guest thread whose svc this is */
+
 int a32_host_svc(a32_ctx *c, uint32_t num) {
     if (num == 0x26) {   /* Break: where the game gives up */
         char bt[512]; guest_stack(c->r[13], bt, sizeof bt); a32_module *m = a32_module_of(&g_rt, c->r[14]);
         LOG("a32: Break(%#x, %#x, %#x) from %s+%#x; stack%s", c->r[0], c->r[1], c->r[2], m ? m->name : "?", m ? c->r[14] - m->base : c->r[14], bt);
     }
-    where_enter("svc", num, c->r[14], c->r[13]); int r = a32_os_svc(&g_os, c, num); where_leave(); return r; }
+    a32_ctx *prev = t_svc; t_svc = c;
+    where_enter("svc", num, c->r[14], c->r[13]); int r = a32_os_svc(&g_os, c, num); where_leave(); t_svc = prev; return r; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { return a32_os_undef(&g_os, c, word); }
 int a32_host_svc64(uint32_t num, uint64_t *x) {
     uint64_t svc_dispatch(int, uint64_t *, uint64_t); void thr_svc_enter(uint64_t *, uint64_t), thr_svc_leave(void);
-    uint64_t regs[32] = {0};
-    memcpy(regs, x, 8 * sizeof *x);
-    thr_svc_enter(regs, 0); svc_dispatch((int)num, regs, 0); thr_svc_leave();
-    memcpy(x, regs, 8 * sizeof *x);
+    svc_frame f; memset(&f, 0, sizeof f);
+    memcpy(f.regs, x, 8 * sizeof *x);
+    if ((f.c = t_svc)) f.regs[99] = f.c->r[13];
+    thr_svc_enter(f.regs, 0); svc_dispatch((int)num, f.regs, 0); thr_svc_leave();
+    memcpy(x, f.regs, 8 * sizeof *x);
     return 1;
+}
+/* guest_code_hook: a thread in translated code is between two of the game's instructions, or a few of the host's into one. Also called from a signal handler */
+static int in_translation(uint64_t pc) {
+    for (int i = 0; i < g_rt.n_mods; i++) if (pc - (uint64_t)(uintptr_t)g_rt.mods[i].code < g_rt.mods[i].code_size) return 1;
+    return 0;
+}
+/* guest_context_hook: svcGetThreadContext3's ThreadContext for a 32-bit thread (a collector that scans the stopped threads' registers and stacks reads it): r0 to r14 in
+   r[0] to r[14], pc and CPSR, d0 to d31 in v[0] to v[15]. In translated code r0 to r14 are the host's w0 to w14, and x28 is the thread's block */
+static void guest_context(void *out, const uint64_t *svc, const uint64_t *x, uint64_t pc) {
+    struct { uint64_t r[29], fp, lr, sp, pc; uint32_t pstate, pad; uint64_t d[64]; uint32_t fpcr, fpsr; uint64_t tpidr; } *o = out;
+    const a32_ctx *c = svc ? ((const svc_frame *)(const void *)svc)->c : x ? (const a32_ctx *)(uintptr_t)x[28] : NULL;
+    if (!c) return;
+    for (int i = 0; i < 15; i++) o->r[i] = svc ? c->r[i] : (uint32_t)x[i];
+    uint32_t at = svc ? c->next_pc : a32_guest_pc_of(&g_rt, (const void *)(uintptr_t)pc, NULL);
+    o->pc = at & ~1u; o->pstate = c->nzcv | (at & 1) << 5 | 0x10; o->sp = o->r[13]; o->lr = o->r[14];
+    memcpy(o->d, c->d, sizeof c->d); o->fpcr = c->fpscr; o->tpidr = c->tpidrurw;
 }
 
 /* the force table by name (a hash over plat_table("swforce")) */
@@ -391,7 +414,7 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
 }
 
 /* ---- the game's other threads (svc CreateThread / StartThread): their entries run through the a32 runtime ---- */
-static void *low_stack(size_t size);
+static void *low_stack(size_t size); static void *low_keep(size_t size);
 static pthread_mutex_t g_tlr_mu = PTHREAD_MUTEX_INITIALIZER;
 /* ExitThread ends in pthread_exit, which runs this: the thread's region, context and stack are free for the next thread */
 static pthread_key_t g_end_key;
@@ -478,9 +501,11 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     guest_thread_enter_hook = thread_enter;
     if (pthread_key_create(&g_end_key, thread_end)) die("a32: no thread key left");
     guest_thread_stack_hook = thread_stack;
+    guest_code_hook = in_translation; guest_context_hook = guest_context;
+    for (int i = 0; i < g_rt.n_mods; i++) if (!strcmp(g_rt.mods[i].name, "main")) dm_guest_build = g_rt.mods[i].build_id;   /* crash reports, local play and the profile's rows go by it */
     dm_guest_ptr4 = 1; dm_guest_code = guest_code;
     extern void *(*dm_guest_low_alloc)(size_t), *(*dm_guest_low_map)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
-    dm_guest_low_alloc = guest_malloc; dm_guest_low_map = low_stack; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
+    dm_guest_low_keep = low_keep; dm_guest_low_alloc = guest_malloc; dm_guest_low_map = low_stack; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
     /* The largest that fits, up to the 2 GB a 32-bit game's heap region has on a console: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000
        + 0x3400000; Luigi's Mansion 2 HD all of it, and needs more than 1,664 MB for the clips of its guide) */
     for (uint32_t heap = 0x80000000u; heap >= 0x18000000u; heap -= 0x2000000u)
@@ -494,6 +519,18 @@ static void *low_stack(size_t size) {
     uint32_t lo = a32_mem_reserve((uint32_t)size + 0x10000u, 0x10000u);
     if (!lo || a32_mem_commit(lo + 0x10000u, (uint32_t)size, PROT_READ | PROT_WRITE)) die("a32: no room below 4 GB for a thread's stack");
     return (void *)(uintptr_t)(lo + 0x10000u);
+}
+
+/* dm_guest_low_keep: small things share a page, a font has pages of its own */
+static void *low_keep(size_t size) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static uint32_t at, end;
+    size = (size + 15) & ~(size_t)15;
+    if (size >= 0x8000) return low_stack((size + 0xFFFF) & ~(size_t)0xFFFF);
+    pthread_mutex_lock(&mu);
+    if (end - at < size) { at = (uint32_t)(uintptr_t)low_stack(0x10000); end = at + 0x10000; }
+    void *p = (void *)(uintptr_t)at; at += (uint32_t)size;
+    pthread_mutex_unlock(&mu);
+    return p;
 }
 
 static void guest_main_body(int argc, char **argv);

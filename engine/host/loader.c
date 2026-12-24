@@ -123,8 +123,6 @@ int dm_game_imports(const char *prefix) {
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
 static const char *g_sdk_lo; static size_t g_sdk_size;
-int dm_guest_ptr4;
-void *(*dm_guest_code)(const char *name);
 void dm_sdk_image(const void *lo, size_t size) { g_sdk_lo = lo; g_sdk_size = size; }
 // the sdk module's read-only data, data and bss: the 64-bit module's, else the image dm_sdk_image named. 0 = none
 static int sdk_range(const char **b, const char **e) {

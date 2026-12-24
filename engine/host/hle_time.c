@@ -235,8 +235,23 @@ HLE_FORCE("_ZN2nn4time18ToPosixTimeFromUtcERKNS0_12CalendarTimeE", "UTC calendar
 // (a game's local timestamps were off by the time zone's offset). The SDK on a real Switch converts by the system time zone, so only following the host system time zone here is consistent;
 // the host TZ normally = the system time zone, and is pinned to UTC only for deterministic comparison with DM_FIXED_TIME (main.c). The struct tm layout is the same on both sides (9 ints, long offset, time zone name pointer).
 // gmtime / gmtime_r / timegm are UTC anyway and are not taken over. The same-named pass-through entries in hle_table.c only take effect when the symbol has no definition (the SDK defines them), hence HLE_FORCE
-HLE_FORCE("localtime", "local time → host localtime (follows the system time zone)", struct tm *, h_localtime, const int64_t *t) { time_t v = (time_t)*t; return localtime(&v); }
-HLE_FORCE("localtime_r", "local time → host localtime_r (follows the system time zone)", struct tm *, h_localtime_r, const int64_t *t, struct tm *out) { time_t v = (time_t)*t; return localtime_r(&v, out); }
+// A 32-bit game's struct tm: the same nine ints, then the offset from UTC and the zone's name, a word each (left empty): 12 bytes shorter than the host's. Its time_t may be four
+// bytes or eight: a second word that would make it later than the year 2106 is not the time's
+enum { TM32 = 44 };
+static struct tm *tm_for_guest(const int64_t *t, void *out) {
+    uint32_t w[2]; memcpy(w, t, 4); if (((uintptr_t)t & 0xFFF) <= 0xFF8) memcpy(w + 1, (const uint8_t *)t + 4, 4); else w[1] = 0;
+    time_t v = w[1] ? (time_t)(int32_t)w[0] : (time_t)w[0]; struct tm l; memset(&l, 0, sizeof l); localtime_r(&v, &l);
+    int32_t o[TM32 / 4] = {l.tm_sec, l.tm_min, l.tm_hour, l.tm_mday, l.tm_mon, l.tm_year, l.tm_wday, l.tm_yday, l.tm_isdst, (int32_t)l.tm_gmtoff, 0};
+    memcpy(out, o, sizeof o); return out;
+}
+HLE_FORCE("localtime", "local time → host localtime (follows the system time zone)", struct tm *, h_localtime, const int64_t *t) {
+    if (dm_guest_ptr4) { static void *low; static const uint8_t none[TM32]; return tm_for_guest(t, dm_for_guest(&low, none, TM32)); }
+    time_t v = (time_t)*t; return localtime(&v);
+}
+HLE_FORCE("localtime_r", "local time → host localtime_r (follows the system time zone)", struct tm *, h_localtime_r, const int64_t *t, struct tm *out) {
+    if (dm_guest_ptr4) return tm_for_guest(t, out);
+    time_t v = (time_t)*t; return localtime_r(&v, out);
+}
 HLE_FORCE("mktime", "local calendar → absolute seconds, host mktime (follows the system time zone)", int64_t, h_mktime, struct tm *tm) { return (int64_t)mktime(tm); }
 // the periodic benefit claim (a game's daily reward check against the user clock). The SDK's own version asks the time service session the host never
 // opens (nn::time::Initialize is taken over above), so NN_SDK_REQUIRES(g_pStaticService) aborted with "Result 0": Xenoblade Chronicles X: Definitive Edition 1.0.2 stopped

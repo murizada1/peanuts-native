@@ -91,7 +91,21 @@ typedef struct {
 extern module_t *g_mod;         // allocated once from the NSO list and NRO manifest; module addresses stay stable
 extern int g_nmod;
 // main's build ID (empty if none): code with fixed addresses in a game's module runs only on the build they were found in
-static inline const char *dm_main_build(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return g_mod[i].build_id; return ""; }
+// A 32-bit game (engine/host/a32). Weak, all zero: a 64-bit game never sets them, and a test of one host file links without the rest
+#define DM_WEAK __attribute__((weak))
+int dm_guest_ptr4 DM_WEAK;                          // its pointers are 4 bytes in the structs it shares with the host
+const char *dm_guest_build DM_WEAK;                 // its main's build ID: its modules are not in g_mod
+void *(*dm_guest_low_keep)(size_t size) DM_WEAK;    // zeroed memory below 4 GB, from any thread, never given back
+// What the host keeps and a game reads, or its SDK writes: an event it hands out, a text, a table. A 64-bit game gets own itself. A 32-bit one reaches only memory below
+// 4 GB: it gets a copy of own's n bytes there, made at the first call and kept in *slot (a static of the caller's, one for each own)
+static inline void *dm_for_guest(void **slot, const void *own, size_t n) {
+    if (!dm_guest_ptr4) return (void *)(uintptr_t)own;
+    void *p = __atomic_load_n(slot, __ATOMIC_ACQUIRE), *none = NULL;
+    if (p) return p;
+    p = dm_guest_low_keep(n); memcpy(p, own, n);
+    return __atomic_compare_exchange_n(slot, &none, p, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? p : none;   // two threads at once: the first one's
+}
+static inline const char *dm_main_build(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return g_mod[i].build_id; return dm_guest_build ? dm_guest_build : ""; }
 // Four thread-local slots: K18 = the Switch's x18, KTLS = tpidr_el0, KTLR = tpidrro_el0 (ThreadLocalRegion), KGATE = host gate entry (dm_slot_get / dm_slot_set, plat.h);
 // where each lies is written into the key page by the loader
 
@@ -112,15 +126,16 @@ void *module_sym(module_t *m, const char *name);
 int dm_sdk_major(void);   // SDK major version from the sdk module's version string (loader.c); 0 = unknown
 int dm_sdk_ounce(void);   // 1 when the sdk module was built for the Switch 2 (its spec string "spec: Ounce", loader.c)
 void dm_sdk_image(const void *lo, size_t size);   // the sdk module's image when no 64-bit module is loaded (a 32-bit game, engine/host/a32): the two above read it
-extern int dm_guest_ptr4;   // a 32-bit game (engine/host/a32): its pointers are 4 bytes in the structs it shares with the host
-extern void *(*dm_guest_code)(const char *name);   // a 32-bit game: where the game's function is, to read its code (guest_sym gives a thunk to call it); NULL for a 64-bit one
+void *(*dm_guest_code)(const char *name) DM_WEAK;   // a 32-bit game: where the game's function is, to read its code (guest_sym gives a thunk to call it); NULL for a 64-bit one
 int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDeviceGetInteger answers for item, read from the sdk module (loader.c); 0 when it has none
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
-extern void *(*guest_sym_fallback)(const char *name);
+extern void *(*guest_sym_fallback)(const char *name);   // a 32-bit game: its functions as host-callable thunks, when no 64-bit module defines name
 extern void *(*guest_thread_stack_hook)(size_t size);   // a 32-bit game: a new guest thread's host stack, below 4 GB (host code hands its locals to the game's code)
-extern void (*guest_thread_enter_hook)(uint64_t entry, uint64_t arg, uint64_t sp);   // a 32-bit game: runs a new guest thread's entry instead of dm_thread_enter   // a 32-bit game (engine/host/a32): its functions as host-callable thunks, when no 64-bit module defines name
+extern void (*guest_thread_enter_hook)(uint64_t entry, uint64_t arg, uint64_t sp);   // a 32-bit game: runs a new guest thread's entry instead of dm_thread_enter
+extern int (*guest_code_hook)(uint64_t pc);   // a 32-bit game: whether a host pc is in its translated code, where a thread may be stopped as in a 64-bit game's modules
+extern void (*guest_context_hook)(void *ctx, const uint64_t *svc_regs, const uint64_t *x, uint64_t pc);   // a 32-bit game: fills Horizon's ThreadContext of a stopped thread, from its SVC frame or the registers it was stopped with
 void *guest_sym_next(const void *caller, const char *name);   // RTLD_NEXT lookup after caller's module (nn::ro::LookupNextSymbol)
 module_t *module_of(const void *p);
 // a run with an exlaunch-style hook module (loader.c hook_pack): the module arena is shared memory, so svcMapProcessMemory can make a writable view of code; a stand-in rtld

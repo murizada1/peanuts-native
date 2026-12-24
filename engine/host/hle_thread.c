@@ -799,13 +799,16 @@ module_t *module_of(const void *p);
 static _Atomic uint64_t g_xcode_lo, g_xcode_hi;
 void dm_guest_code_range(uint64_t lo, uint64_t hi) { atomic_store(&g_xcode_hi, hi); atomic_store(&g_xcode_lo, lo); }
 static int guest_code_extra(uint64_t pc) { uint64_t lo = atomic_load(&g_xcode_lo); return lo && pc >= lo && pc < atomic_load(&g_xcode_hi); }
+int (*guest_code_hook)(uint64_t pc);
+void (*guest_context_hook)(void *ctx, const uint64_t *svc_regs, const uint64_t *x, uint64_t pc);
+static int in_guest_code(uint64_t pc) { return module_of((void *)pc) || guest_code_extra(pc) || (guest_code_hook && guest_code_hook(pc)); }   // also called from signal handlers
 
 static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
     (void)sig; (void)si;
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t || !atomic_load(&t->pause_req) || atomic_load(&t->svc_regs)) return;
     ucontext_t *uc = uc_;
-    if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends   // a companion's helper code is guest code too (guest_code_extra)
+    if (!in_guest_code(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends   // a companion's helper code is guest code too (guest_code_extra)
     pthread_mutex_lock(&G);
     if (t->pause_req) {
         for (int i = 0; i < 29; i++) t->ctx_x[i] = PLAT_UC_X(uc, i);
@@ -828,7 +831,7 @@ static void on_preempt_sig(int sig, siginfo_t *si, void *uc_) {
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t || !atomic_exchange(&t->preempt_req, 0) || t->clk < 0 || atomic_load(&t->svc_regs)) return;
     ucontext_t *uc = uc_;
-    if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc))) return;   // in host code: not stopped there (the waiter signals again)
+    if (!in_guest_code(PLAT_UC_PC(uc))) return;   // in host code: not stopped there (the waiter signals again)
     int e = errno; core_lock_give(t); core_lock_take(t); errno = e;
 }
 static void preempt_install(void) {
@@ -962,6 +965,7 @@ _Static_assert(sizeof(hz_ctx_t) == 0x320, "ThreadContext");
 static void ctx_fill(const thr_t *t, hz_ctx_t *o) {   // holding G, t is stopped
     memset(o, 0, sizeof *o);
     const uint64_t *r = atomic_load(&t->svc_regs);
+    if (guest_context_hook) { guest_context_hook(o, r, r || !t->ctx_ok ? NULL : t->ctx_x, t->ctx_pc); return; }   // a 32-bit game's thread: r0 to r14, not the host's registers
     if (r) {   // gate frame: x0..x30 at +0, q0..q31 at +256, nzcv / fpsr / fpcr at +768 / +776 / +784, the gate block's sp at +792 (the guest's sp before the gate block's push less 16)
         for (int i = 0; i < 29; i++) o->r[i] = r[i];
         o->r[18] = t->svc_x18;   // the gate frame's x18 is the host's (see on_pause_sig)

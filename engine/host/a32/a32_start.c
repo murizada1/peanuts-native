@@ -57,6 +57,7 @@ int a32_start(a32_os *os, a32_ctx *c, uint32_t hmain, const char **step) {
         a32_call(os->rt, c, m->init, 0, NULL, &s);
         if (s) return s;
     }
-    if ((s = call(os, c, "nnMain", 0, NULL, step))) return s;
+    uint32_t both[2] = {g_argc, g_argv};
+    if ((s = call(os, c, "nnMain", 2, both, step))) return s;   /* as main.c's: Horizon gives it the arguments */
     return A32_STOP_RETURN;
 }
