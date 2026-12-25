@@ -1,5 +1,6 @@
 """The A32 decoder (packer/a32/decode.py): dynarmic's ARM, VFP and ASIMD tables, on hand-assembled words, without game files."""
 import sys
+import random
 import unittest
 from pathlib import Path
 
@@ -53,6 +54,17 @@ class Decode(unittest.TestCase):
     def test_repeated_letter_concatenates_msb_first(self):   # a letter split by fixed bits reads as one number, high part first
         from a32.decode import extract
         self.assertEqual(extract('aa00aa' + '0' * 26, 0b11001000 << 24, 'a'), 0b1110)
+
+
+class DecodeAny(unittest.TestCase):
+    def test_it_answers_as_the_three_tables_in_turn(self):   # it looks a word up by a few of its bits: each pattern's own words, the ones two tables claim among them, and any word
+        from a32 import decode as d
+        rng = random.Random(32)
+        words = [rng.getrandbits(32) & ~m.mask | m.expect for m in d._ARM + d._vfp + d._asimd for _ in range(12)] + [rng.getrandbits(32) for _ in range(8000)]
+        words += [w | 0xF0000000 for w in words[:2000]]
+        for w in words:
+            want = d.decode(w, d.VFP) or d.decode(w, d.ASIMD) or d.decode(w, d.ARM)
+            self.assertEqual(d.decode_any(w), want, hex(w))
 
 
 if __name__ == '__main__':
