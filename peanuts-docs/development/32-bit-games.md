@@ -26,6 +26,8 @@ The first line reads `is64 False` for a 32-bit game. The rest lists its modules,
    Read `main.a32.log` ([the lines that matter](#what-the-translation-log-says)). Do the same for `sdk` and each `subsdk`.
 3. **Write the kit.** `[abi] needs` names `arch.a32`, so an app without the translator does not offer it, and `min_app` is the first release that has it
    ([pnk-kits.md](pnk-kits.md), "What a kit needs of the app").
+   Then prepare and play the game from the `.pnk` itself (**Settings › App › Build kits › Import a file**), in an app that does not know the game. An app that knows it hides what
+   the kit lacks, and a pack made on a PC skips the phone's own steps. The `option` rows of a kit that is not signed are left out.
 4. **Run it on a phone** and read the log from the top. A 32-bit game's lines start with `a32:`. The first ones say how much memory it got, the last one why it stopped
    ([below](#why-it-stopped)).
 5. **Fix what is missing in the shared part**, with a test that needs no game ([below](#adding-to-the-shared-part)).
