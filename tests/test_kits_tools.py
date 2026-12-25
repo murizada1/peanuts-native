@@ -611,6 +611,12 @@ class MinApp(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_the_trees_own_profile_schema_has_a_first_version(self):
+        """A change of the profile's form (gen_runtime_profile.py LAYOUT) without its row in FIRSTS: only a release that makes its kits would find it, with no kit for any game"""
+        out = subprocess.run([sys.executable, '-c', "import sys; sys.path[:0] = ['engine/peanuts/profile', 'games']\nimport gen_runtime_profile as g\nprint('RPNP'.encode().hex() + (g.schema_version() & 0xffffffff).to_bytes(4, 'little').hex())"],
+                             cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+        self.assertIn(('profile_schema', out), kits.read_firsts(REPO), f'{kits.FIRSTS} has no row for this tree\'s profile schema: add it with the first app version that reads it')
+
     def tree(self, version):
         t = Tree(Path(self.tmp.name) / version, version=version)
         return t, t.build()
