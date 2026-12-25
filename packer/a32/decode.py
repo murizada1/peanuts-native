@@ -39,19 +39,28 @@ def extract(pattern, word, letter):
     return v
 
 
+def _runs(bits):
+    """a letter's bit numbers, high to low, as runs of neighbours: (lowest bit, width, its mask)"""
+    out = []
+    for b in bits:
+        if out and out[-1][0] == b + 1: low, width, _ = out.pop(); out.append((b, width + 1, (2 << width) - 1))
+        else: out.append((b, 1, 1))
+    return out
+
+
 class _Matcher:
     __slots__ = ('fn', 'name', 'mask', 'expect', 'letters')
 
     def __init__(self, row):
         self.fn, self.name, pattern = row[0], row[1], row[2]
         self.mask, self.expect = _mask_expect(pattern)
-        self.letters = _letters(pattern)
+        self.letters = {ch: _runs(bits) for ch, bits in _letters(pattern).items()}
 
     def fields(self, word):
         out = {}
-        for ch, bits in self.letters.items():
+        for ch, runs in self.letters.items():
             v = 0
-            for b in bits: v = v << 1 | (word >> b & 1)
+            for low, width, ones in runs: v = v << width | word >> low & ones
             out[ch] = v
         return out
 
@@ -104,6 +113,23 @@ def decode(word, table=ARM):
     raise ValueError('table must be arm_table.ARM, VFP or ASIMD')
 
 
+def _candidates(key):
+    """the matchers of decode_any's three tables, in its order, that a word can match by the bits of _arm_index (key's low 12) and by whether its top four are all set (bit 12)"""
+    i, uncond = key & 0xFFF, key >> 12; arm = set(_ARM_BUCKETS[i])
+    fits = lambda m: i & _arm_index(m.mask) == _arm_index(m.expect) and (m.mask & ~m.expect & 0xF0000000 == 0 if uncond else m.mask & m.expect & 0xF0000000 != 0xF0000000)
+    return [(m, m in arm) for m in (_VFP_UNCOND if uncond else _VFP_COND) + _ASIMD + _ARM_BUCKETS[i] if fits(m)]
+
+
+_ANY = {}   # _candidates of the keys met so far: a module meets a few thousand of the 8,192
+
+
 def decode_any(word):
-    """dynarmic's order for an ARM-mode word: VFP, then ASIMD, then ARM"""
-    return decode(word, VFP) or decode(word, ASIMD) or decode(word, ARM)
+    """dynarmic's order for an ARM-mode word: VFP, then ASIMD, then ARM; the same answer as decode() on each in turn"""
+    key = (word >> 4) & 0x00F | (word >> 16) & 0xFF0 | (0x1000 if word >= 0xF0000000 else 0)
+    ms = _ANY.get(key)
+    if ms is None: ms = _ANY[key] = _candidates(key)
+    for m, arm in ms:
+        if word & m.mask == m.expect:
+            if arm and key >> 12 and 'c' in m.letters: return None   # as in decode(): cond 0b1111 is not a condition (in the other tables c is a data bit)
+            return Insn(m.fn, m.fields(word))
+    return None
